@@ -224,7 +224,7 @@ func queryTokenQuotaAlerts(ctx context.Context, q tokenQuotaAlertQueryer, query 
 	alerts := make([]service.TokenQuotaAlert, 0)
 	for rows.Next() {
 		var alert service.TokenQuotaAlert
-		var dimensions []byte
+		var dimensions sql.NullString
 		var claimedAt, expiresAt, resolvedAt, expiredAt sql.NullTime
 		if err := rows.Scan(
 			&alert.ID, &alert.EventID, &alert.UserID, &alert.UserEmail, &alert.RuleID, &alert.RuleName,
@@ -236,8 +236,11 @@ func queryTokenQuotaAlerts(ctx context.Context, q tokenQuotaAlertQueryer, query 
 		); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(dimensions, &alert.Dimensions); err != nil {
-			return nil, fmt.Errorf("parse alert dimensions: %w", err)
+		alert.Dimensions = make(map[string]any)
+		if dimensions.Valid && strings.TrimSpace(dimensions.String) != "" {
+			if err := json.Unmarshal([]byte(dimensions.String), &alert.Dimensions); err != nil {
+				return nil, fmt.Errorf("parse alert dimensions: %w", err)
+			}
 		}
 		alert.ClaimedAt = nullableTime(claimedAt)
 		alert.ExpiresAt = nullableTime(expiresAt)

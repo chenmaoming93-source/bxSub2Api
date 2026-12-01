@@ -16,6 +16,6 @@ EXECUTE sub2api_rename_token_quota_alert_status_stmt;
 DEALLOCATE PREPARE sub2api_rename_token_quota_alert_status_stmt;
 
 ALTER TABLE token_quota_alerts
-  MODIFY COLUMN dimension_json LONGTEXT NOT NULL,
+  MODIFY COLUMN dimension_json LONGTEXT NULL,
   MODIFY COLUMN event_id CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   MODIFY COLUMN active_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL;

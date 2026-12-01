@@ -33,7 +33,7 @@ func TestTokenQuotaAlertCompanyCompatibility(t *testing.T) {
 	manual, err := os.ReadFile("../sqlArchiving/182_create_token_quota_alerts.sql")
 	require.NoError(t, err)
 	manualSQL := string(manual)
-	require.Contains(t, manualSQL, "dimension_json LONGTEXT NOT NULL")
+	require.Contains(t, manualSQL, "dimension_json LONGTEXT NULL")
 	require.Contains(t, manualSQL, "alert_status VARCHAR(16) NOT NULL")
 	require.Contains(t, manualSQL, "event_id CHAR(64) CHARACTER SET utf8mb4")
 	require.Contains(t, manualSQL, "active_key VARCHAR(128) CHARACTER SET utf8mb4")
@@ -41,4 +41,10 @@ func TestTokenQuotaAlertCompanyCompatibility(t *testing.T) {
 	require.NotContains(t, manualSQL, "dimension_json JSON")
 	require.NotContains(t, manualSQL, "CHARACTER SET ascii")
 	require.NotContains(t, manualSQL, "  status VARCHAR")
+}
+
+func TestTokenQuotaAlertNullDimensionsUpgrade(t *testing.T) {
+	sql, err := FS.ReadFile("163_allow_null_token_quota_alert_dimensions.sql")
+	require.NoError(t, err)
+	require.Contains(t, string(sql), "MODIFY COLUMN dimension_json LONGTEXT NULL")
 }

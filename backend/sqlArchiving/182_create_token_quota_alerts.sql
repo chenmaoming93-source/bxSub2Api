@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS token_quota_alerts (
   quota_remaining BIGINT NOT NULL,
   remaining_percent DECIMAL(7,4) NOT NULL,
   threshold_percent DECIMAL(7,4) NOT NULL,
-  dimension_json LONGTEXT NOT NULL,
+  dimension_json LONGTEXT NULL,
   alert_status VARCHAR(16) NOT NULL,
   active_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
   claimed_at DATETIME(3) NULL,
