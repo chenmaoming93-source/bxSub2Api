@@ -59,7 +59,7 @@ remaining_percent <= configured_remaining_percent_threshold
 ```sql
 CREATE TABLE token_quota_alerts (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
-  event_id CHAR(64) NOT NULL,
+  event_id CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   user_id BIGINT NOT NULL,
   rule_id BIGINT NOT NULL,
   rule_name VARCHAR(255) NOT NULL DEFAULT '',
@@ -74,9 +74,9 @@ CREATE TABLE token_quota_alerts (
   quota_remaining BIGINT NOT NULL,
   remaining_percent DECIMAL(7,4) NOT NULL,
   threshold_percent DECIMAL(7,4) NOT NULL,
-  dimension_json JSON NOT NULL,
-  status VARCHAR(16) NOT NULL,
-  active_key VARCHAR(128) NULL,
+  dimension_json LONGTEXT NOT NULL,
+  alert_status VARCHAR(16) NOT NULL,
+  active_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
   claimed_at DATETIME(3) NULL,
   expires_at DATETIME(3) NULL,
   created_at DATETIME(3) NOT NULL,
@@ -84,7 +84,7 @@ CREATE TABLE token_quota_alerts (
   expired_at DATETIME(3) NULL,
   UNIQUE KEY uk_token_quota_alert_event (event_id),
   UNIQUE KEY uk_token_quota_alert_active (active_key),
-  KEY idx_token_quota_alert_claim (status, created_at),
+  KEY idx_token_quota_alert_claim (alert_status, created_at),
   KEY idx_token_quota_alert_user_period (user_id, period_type, period_start)
 );
 ```
@@ -147,14 +147,14 @@ RESOLVED / EXPIRED -> active_key = NULL
 
 ```sql
 UPDATE token_quota_alerts
-SET status = 'RESOLVED',
+SET alert_status = 'RESOLVED',
     active_key = NULL,
     resolved_at = NOW(3)
 WHERE user_id = ?
   AND rule_id IN (...)
   AND period_type = ?
   AND period_start = ?
-  AND status IN ('PENDING', 'CLAIMED');
+  AND alert_status IN ('PENDING', 'CLAIMED');
 ```
 
 下一次用户再次达到阈值时，因为 `active_key` 已为空，可以立即插入新告警，不必等待 30 分钟。

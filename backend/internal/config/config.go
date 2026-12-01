@@ -1662,7 +1662,7 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	cfg.Server.FrontendURL = strings.TrimSpace(cfg.Server.FrontendURL)
 	cfg.JWT.Secret = strings.TrimSpace(cfg.JWT.Secret)
 	cfg.ExternalAPIKeyProvisioning.AccessToken = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
-	cfg.LogIngest.AccessToken = strings.TrimSpace(cfg.LogIngest.AccessToken)
+	normalizeLogIngestCredentials(&cfg)
 	cfg.LogIngest.Dir = strings.TrimSpace(cfg.LogIngest.Dir)
 	cfg.LogIngest.ActiveFile = strings.TrimSpace(cfg.LogIngest.ActiveFile)
 	cfg.LogIngest.BackupFile = strings.TrimSpace(cfg.LogIngest.BackupFile)
@@ -1792,6 +1792,17 @@ func normalizeTokenQuotaAlertCredentials(cfg *Config) {
 		token = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
 	}
 	cfg.TokenQuotaAlert.ConsumerToken = token
+}
+
+func normalizeLogIngestCredentials(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	token := strings.TrimSpace(cfg.LogIngest.AccessToken)
+	if token == "" {
+		token = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
+	}
+	cfg.LogIngest.AccessToken = token
 }
 
 func setDefaults() {

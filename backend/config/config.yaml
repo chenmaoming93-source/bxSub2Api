@@ -86,6 +86,19 @@ external_api_key_provisioning:
   rate_limit_biz_per_minute: -1
   rate_limit_auth_per_minute: -1
 
+# Raw AIWork log-file ingestion. An empty access_token reuses the
+# external_api_key_provisioning token above.
+log_ingest:
+  enabled: true
+  access_token: ""
+  dir: "/var/log/iba/aiwork"
+  active_file: "info.log"
+  backup_file: "info.log.1"
+  max_file_bytes: 104857600
+  max_upload_bytes: 104857600
+  min_free_bytes: 1073741824
+  requests_per_minute: 120
+
 # User token quota alerts. If consumer_token is empty, the API reuses
 # external_api_key_provisioning.access_token automatically.
 token_quota_alert:

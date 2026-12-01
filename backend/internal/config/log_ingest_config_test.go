@@ -58,3 +58,17 @@ func TestValidateLogIngestConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestLogIngestTokenFallsBackToExternalProvisioningToken(t *testing.T) {
+	cfg := &Config{
+		ExternalAPIKeyProvisioning: ExternalAPIKeyProvisioningConfig{
+			AccessToken: "external_0123456789abcdef0123456789abcdef",
+		},
+	}
+	normalizeLogIngestCredentials(cfg)
+	require.Equal(t, cfg.ExternalAPIKeyProvisioning.AccessToken, cfg.LogIngest.AccessToken)
+
+	cfg.LogIngest.AccessToken = "dedicated_0123456789abcdef0123456789"
+	normalizeLogIngestCredentials(cfg)
+	require.Equal(t, "dedicated_0123456789abcdef0123456789", cfg.LogIngest.AccessToken)
+}

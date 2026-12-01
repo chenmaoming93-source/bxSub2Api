@@ -144,7 +144,7 @@ func tokenQuotaAlertRows() *sqlmock.Rows {
 		"id", "event_id", "user_id", "user_email", "rule_id", "rule_name", "projection_id",
 		"metric_code", "rule_mode", "period_type", "period_start", "period_end",
 		"quota_limit", "quota_used", "quota_remaining", "remaining_percent",
-		"threshold_percent", "dimension_json", "status", "active_key",
+		"threshold_percent", "dimension_json", "alert_status", "active_key",
 		"claimed_at", "expires_at", "created_at", "resolved_at", "expired_at",
 	})
 }

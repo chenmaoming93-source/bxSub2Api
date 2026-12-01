@@ -16,7 +16,7 @@ const tokenQuotaAlertColumns = `a.id, a.event_id, a.user_id, COALESCE(u.email, '
 a.rule_id, a.rule_name, a.projection_id, a.metric_code, a.rule_mode,
 a.period_type, a.period_start, a.period_end, a.quota_limit, a.quota_used,
 a.quota_remaining, a.remaining_percent, a.threshold_percent, a.dimension_json,
-a.status, COALESCE(a.active_key, ''), a.claimed_at, a.expires_at, a.created_at,
+a.alert_status, COALESCE(a.active_key, ''), a.claimed_at, a.expires_at, a.created_at,
 a.resolved_at, a.expired_at`
 
 type tokenQuotaAlertRepository struct {
@@ -52,7 +52,7 @@ func (r *tokenQuotaAlertRepository) InsertIfNoActive(ctx context.Context, alert 
 INSERT INTO token_quota_alerts (
   event_id, user_id, rule_id, rule_name, projection_id, metric_code, rule_mode,
   period_type, period_start, period_end, quota_limit, quota_used, quota_remaining,
-  remaining_percent, threshold_percent, dimension_json, status, active_key, created_at
+  remaining_percent, threshold_percent, dimension_json, alert_status, active_key, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		alert.EventID, alert.UserID, alert.RuleID, alert.RuleName, alert.ProjectionID,
 		alert.MetricCode, alert.RuleMode, alert.PeriodType, alert.PeriodStart, alert.PeriodEnd,
@@ -97,7 +97,7 @@ func (r *tokenQuotaAlertRepository) ClaimPending(
 	rows, err := tx.QueryContext(ctx, `
 SELECT id
 FROM token_quota_alerts
-WHERE status = ?
+WHERE alert_status = ?
 ORDER BY created_at ASC, id ASC
 LIMIT ?
 FOR UPDATE SKIP LOCKED`, service.TokenQuotaAlertStatusPending, limit)
@@ -132,8 +132,8 @@ FOR UPDATE SKIP LOCKED`, service.TokenQuotaAlertStatusPending, limit)
 	}, ids)
 	result, err := tx.ExecContext(ctx, `
 UPDATE token_quota_alerts
-SET status = ?, claimed_at = ?, expires_at = ?
-WHERE status = ? AND id IN (`+placeholders(len(ids))+`)`, args...)
+SET alert_status = ?, claimed_at = ?, expires_at = ?
+WHERE alert_status = ? AND id IN (`+placeholders(len(ids))+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -178,9 +178,9 @@ func (r *tokenQuotaAlertRepository) ResolveActive(
 	}, ruleIDs)
 	_, err := r.db.ExecContext(ctx, `
 UPDATE token_quota_alerts
-SET status = ?, active_key = NULL, resolved_at = ?
+SET alert_status = ?, active_key = NULL, resolved_at = ?
 WHERE user_id = ? AND period_type = ? AND period_start = ?
-  AND status IN (?, ?)
+  AND alert_status IN (?, ?)
   AND rule_id IN (`+placeholders(len(ruleIDs))+`)`, args...)
 	return err
 }
@@ -191,8 +191,8 @@ func expireClaimedByKey(ctx context.Context, tx *sql.Tx, activeKey string, now t
 	}
 	_, err := tx.ExecContext(ctx, `
 UPDATE token_quota_alerts
-SET status = ?, active_key = NULL, expired_at = ?
-WHERE active_key = ? AND status = ? AND expires_at IS NOT NULL AND expires_at <= ?`,
+SET alert_status = ?, active_key = NULL, expired_at = ?
+WHERE active_key = ? AND alert_status = ? AND expires_at IS NOT NULL AND expires_at <= ?`,
 		service.TokenQuotaAlertStatusExpired, now, activeKey,
 		service.TokenQuotaAlertStatusClaimed, now,
 	)
@@ -202,8 +202,8 @@ WHERE active_key = ? AND status = ? AND expires_at IS NOT NULL AND expires_at <=
 func expireAllClaimed(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `
 UPDATE token_quota_alerts
-SET status = ?, active_key = NULL, expired_at = ?
-WHERE status = ? AND expires_at IS NOT NULL AND expires_at <= ?`,
+SET alert_status = ?, active_key = NULL, expired_at = ?
+WHERE alert_status = ? AND expires_at IS NOT NULL AND expires_at <= ?`,
 		service.TokenQuotaAlertStatusExpired, now,
 		service.TokenQuotaAlertStatusClaimed, now,
 	)
