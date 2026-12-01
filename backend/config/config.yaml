@@ -94,8 +94,8 @@ log_ingest:
   dir: "/var/log/iba/aiwork"
   active_file: "info.log"
   backup_file: "info.log.1"
-  max_file_bytes: 104857600
-  max_upload_bytes: 104857600
+  max_file_bytes: 10240
+  max_upload_bytes: 10240
   min_free_bytes: 1073741824
   requests_per_minute: 120
 
