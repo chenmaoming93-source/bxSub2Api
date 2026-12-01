@@ -51,6 +51,48 @@ func TestAsyncPipelineRepresentativeRequestTypes(t *testing.T) {
 	}
 }
 
+func TestAsyncPipelineCallsUsageObserverAfterSuccessfulWrite(t *testing.T) {
+	writer := &recordingWriter{}
+	pipeline, err := NewAsyncPipeline(2, 1, time.Second, 0, "Asia/Shanghai",
+		staticProjectionSource{{ID: 1, DimensionCodes: []DimensionCode{DimensionUserID}, MetricCodes: []MetricCode{MetricTotalTokens}}},
+		writer,
+	)
+	require.NoError(t, err)
+	observed := make(chan UsageEvent, 1)
+	pipeline.SetUsageObserver(func(event UsageEvent) { observed <- event })
+
+	require.True(t, pipeline.TryEnqueue(UsageEvent{
+		OccurredAt: time.Now(),
+		Dimensions: map[DimensionCode]DimensionValue{DimensionUserID: Int64Value(7)},
+		Metrics:    map[MetricCode]int64{MetricTotalTokens: 12},
+	}))
+	pipeline.Close()
+
+	select {
+	case event := <-observed:
+		require.Equal(t, int64(7), event.Dimensions[DimensionUserID].Int64)
+	case <-time.After(time.Second):
+		t.Fatal("usage observer was not called")
+	}
+}
+
+func TestAsyncPipelineUsageObserverPanicDoesNotFailWrite(t *testing.T) {
+	writer := &recordingWriter{}
+	pipeline, err := NewAsyncPipeline(1, 1, time.Second, 0, "Asia/Shanghai",
+		staticProjectionSource{{ID: 1, DimensionCodes: []DimensionCode{DimensionUserID}, MetricCodes: []MetricCode{MetricTotalTokens}}},
+		writer,
+	)
+	require.NoError(t, err)
+	pipeline.SetUsageObserver(func(UsageEvent) { panic("observer failed") })
+	require.True(t, pipeline.TryEnqueue(UsageEvent{
+		OccurredAt: time.Now(),
+		Dimensions: map[DimensionCode]DimensionValue{DimensionUserID: Int64Value(7)},
+		Metrics:    map[MetricCode]int64{MetricTotalTokens: 1},
+	}))
+	pipeline.Close()
+	require.Equal(t, uint64(1), pipeline.Stats().ProcessedEvents)
+}
+
 func TestAsyncPipelineQueueFullAndWriterFailureAreFailOpen(t *testing.T) {
 	full, err := NewAsyncPipeline(1, 0, time.Second, 0, "Asia/Shanghai", staticProjectionSource{}, &recordingWriter{})
 	require.NoError(t, err)

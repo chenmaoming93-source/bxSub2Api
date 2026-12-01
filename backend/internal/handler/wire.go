@@ -172,6 +172,8 @@ func ProvideHandlers(
 	externalProvisioningHandler *ExternalProvisioningHandler,
 	externalTokenUsageHandler *ExternalTokenUsageHandler,
 	externalSceneAccountUsageHandler *ExternalSceneAccountDailyUsageHandler,
+	logIngestHandler *LogIngestHandler,
+	tokenQuotaAlertHandler *TokenQuotaAlertHandler,
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
 ) *Handlers {
@@ -199,6 +201,8 @@ func ProvideHandlers(
 		ExternalProvisioning:      externalProvisioningHandler,
 		ExternalTokenUsage:        externalTokenUsageHandler,
 		ExternalSceneAccountUsage: externalSceneAccountUsageHandler,
+		LogIngest:                 logIngestHandler,
+		TokenQuotaAlert:           tokenQuotaAlertHandler,
 	}
 }
 
@@ -241,6 +245,8 @@ var ProviderSet = wire.NewSet(
 	NewPaymentWebhookHandler,
 	NewAvailableChannelHandler,
 	NewExternalTokenUsageHandler,
+	NewLogIngestHandler,
+	NewTokenQuotaAlertHandler,
 
 	// Admin handlers
 	admin.NewDashboardHandler,

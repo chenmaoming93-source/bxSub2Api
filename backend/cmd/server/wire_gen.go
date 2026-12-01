@@ -279,7 +279,9 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		return nil, err
 	}
 	redisQuotaResetStore := provideQuotaResetStore(redisClient, configConfig)
-	quotaResetService := provideQuotaResetService(resetIdentityDiscoveryService, redisQuotaResetStore, runtimeController, projectionAdminService, configConfig)
+	tokenQuotaAlertRepository := repository.NewTokenQuotaAlertRepository(db)
+	quotaAlertRuntime := service.NewQuotaAlertRuntime(configConfig, tokenQuotaAlertRepository)
+	quotaResetService := provideQuotaResetService(resetIdentityDiscoveryService, redisQuotaResetStore, runtimeController, projectionAdminService, configConfig, quotaAlertRuntime)
 	dynamicTokenStatisticsHandler := admin.NewDynamicTokenStatisticsHandler(projectionAdminService, runtimeController, quotaResetService)
 	sceneAccountDailyUsageService, err := service.ProvideSceneAccountDailyUsageService(client, projectionAdminService, runtimeController, configConfig)
 	if err != nil {
@@ -313,9 +315,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	}
 	externalTokenUsageHandler := handler.NewExternalTokenUsageHandler(externalTokenUsageService, quotaResetService)
 	externalSceneAccountDailyUsageHandler := handler.NewExternalSceneAccountDailyUsageHandler(sceneAccountDailyUsageService)
+	logIngestService := service.NewLogIngestService(configConfig)
+	logIngestHandler := handler.NewLogIngestHandler(logIngestService, configConfig)
+	tokenQuotaAlertHandler := handler.NewTokenQuotaAlertHandler(quotaAlertRuntime, configConfig)
 	idempotencyCoordinator := service.ProvideIdempotencyCoordinator(idempotencyRepository, configConfig)
 	idempotencyCleanupService := service.ProvideIdempotencyCleanupService(idempotencyRepository, configConfig)
-	handlers := handler.ProvideHandlers(authHandler, userHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, growthHandler, announcementHandler, channelMonitorUserHandler, adminHandlers, gatewayHandler, openAIGatewayHandler, securityCheckService, securityConfigProvider, securityCheckCollector, groupRepository, handlerSettingHandler, totpHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, externalProvisioningHandler, externalTokenUsageHandler, externalSceneAccountDailyUsageHandler, idempotencyCoordinator, idempotencyCleanupService)
+	handlers := handler.ProvideHandlers(authHandler, userHandler, apiKeyHandler, usageHandler, redeemHandler, subscriptionHandler, growthHandler, announcementHandler, channelMonitorUserHandler, adminHandlers, gatewayHandler, openAIGatewayHandler, securityCheckService, securityConfigProvider, securityCheckCollector, groupRepository, handlerSettingHandler, totpHandler, handlerPaymentHandler, paymentWebhookHandler, availableChannelHandler, externalProvisioningHandler, externalTokenUsageHandler, externalSceneAccountDailyUsageHandler, logIngestHandler, tokenQuotaAlertHandler, idempotencyCoordinator, idempotencyCleanupService)
 	jwtAuthMiddleware := middleware.NewJWTAuthMiddleware(authService, userService)
 	adminAuthMiddleware := middleware.NewAdminAuthMiddleware(authService, userService, settingService)
 	adminIdentityAuthMiddleware := middleware.NewAdminIdentityAuthMiddleware(authService, userService, settingService)
@@ -325,7 +330,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	rbacRegistry := rbac.NewRegistry()
 	engine := server.ProvideRouter(configConfig, handlers, jwtAuthMiddleware, adminAuthMiddleware, adminIdentityAuthMiddleware, apiKeyAuthMiddleware, growthPayloadDecryptor, apiKeyService, subscriptionService, opsService, settingService, redisClient, permissionService, rbacRegistry)
 	httpServer := server.ProvideHTTPServer(configConfig, engine)
-	mainDynamicTokenStatisticsBootstrap, err := provideDynamicTokenStatisticsBootstrap(client, tokenstatRepository, redisClient, configConfig, projectionAdminService)
+	mainDynamicTokenStatisticsBootstrap, err := provideDynamicTokenStatisticsBootstrap(client, tokenstatRepository, redisClient, configConfig, projectionAdminService, quotaAlertRuntime)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +349,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	paymentOrderExpiryService := service.ProvidePaymentOrderExpiryService(paymentService, leaderLockCache, db)
 	channelMonitorRunner := service.ProvideChannelMonitorRunner(channelMonitorService, settingService)
 	userPlatformQuotaUsageFlusher := service.ProvideUserPlatformQuotaUsageFlusher(configConfig, billingCache, serviceUserPlatformQuotaRepository, timingWheelService)
-	v := provideCleanup(mainDynamicTokenStatisticsBootstrap, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, schedulerSnapshotService, tokenRefreshService, accountExpiryService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, observabilityRequestRollupService, concurrencyHistoryService, idempotencyCleanupService, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, openAIGatewayService, scheduledTestRunnerService, modelRouteConcurrencyScheduleRefresher, backupService, paymentOrderExpiryService, channelMonitorRunner, userPlatformQuotaUsageFlusher, fulfillmentService)
+	v := provideCleanup(mainDynamicTokenStatisticsBootstrap, client, redisClient, opsMetricsCollector, opsAggregationService, opsAlertEvaluatorService, opsCleanupService, opsScheduledReportService, opsSystemLogSink, schedulerSnapshotService, tokenRefreshService, accountExpiryService, proxyExpiryService, subscriptionExpiryService, usageCleanupService, observabilityRequestRollupService, concurrencyHistoryService, idempotencyCleanupService, pricingService, emailQueueService, billingCacheService, usageRecordWorkerPool, subscriptionService, oAuthService, openAIOAuthService, geminiOAuthService, antigravityOAuthService, openAIGatewayService, scheduledTestRunnerService, modelRouteConcurrencyScheduleRefresher, backupService, paymentOrderExpiryService, channelMonitorRunner, userPlatformQuotaUsageFlusher, fulfillmentService, quotaAlertRuntime)
 	application := &Application{
 		Server:  httpServer,
 		Cleanup: v,
@@ -393,23 +398,33 @@ func provideResetIdentityDiscoveryService(projections *tokenstat.ProjectionAdmin
 	return tokenstat.NewResetIdentityDiscoveryService(projections, dirty, aggregates, location, dynamic.MySQLBatchSize), nil
 }
 
-func provideQuotaResetService(discovery *tokenstat.ResetIdentityDiscoveryService, store *tokenstat2.RedisQuotaResetStore, runtime *tokenstat.RuntimeController, projections *tokenstat.ProjectionAdminService, cfg *config.Config) *tokenstat.QuotaResetService {
+func provideQuotaResetService(discovery *tokenstat.ResetIdentityDiscoveryService, store *tokenstat2.RedisQuotaResetStore, runtime *tokenstat.RuntimeController, projections *tokenstat.ProjectionAdminService, cfg *config.Config, quotaAlerts *service.QuotaAlertRuntime) *tokenstat.QuotaResetService {
 	projections.AttachQuotaResetBaselineReader(store)
-	return tokenstat.NewQuotaResetService(discovery, store, runtime, cfg.Gateway.DynamicTokenStatistics.BatchSize)
+	reset := tokenstat.NewQuotaResetService(discovery, store, runtime, cfg.Gateway.DynamicTokenStatistics.BatchSize)
+	if quotaAlerts != nil {
+		reset.SetQuotaAlertClearer(quotaAlerts.Service)
+	}
+	return reset
 }
 
-func provideDynamicTokenStatisticsBootstrap(client *ent.Client, aggregates *tokenstat2.Repository, redisClient *redis.Client, cfg *config.Config, projections *tokenstat.ProjectionAdminService) (*dynamicTokenStatisticsBootstrap, error) {
+func provideDynamicTokenStatisticsBootstrap(client *ent.Client, aggregates *tokenstat2.Repository, redisClient *redis.Client, cfg *config.Config, projections *tokenstat.ProjectionAdminService, quotaAlerts *service.QuotaAlertRuntime) (*dynamicTokenStatisticsBootstrap, error) {
 	if err := projections.RefreshActive(context.Background()); err != nil {
 		return nil, err
 	}
 	dynamic := cfg.Gateway.DynamicTokenStatistics
 	if !dynamic.Enabled {
+		if cfg.TokenQuotaAlert.Enabled {
+			log.Printf("token quota alerts enabled but dynamic token statistics is disabled")
+		}
 		return &dynamicTokenStatisticsBootstrap{}, nil
 	}
 	accumulator := tokenstat2.NewRedisAccumulator(redisClient, dynamic.ShardCount, dynamic.OrphanTTLDays)
 	pipeline, err := tokenstat.NewAsyncPipeline(dynamic.AsyncQueueCapacity, dynamic.WorkerCount, time.Duration(dynamic.RedisTimeoutMS)*time.Millisecond, dynamic.RedisRetryCount, dynamic.Timezone, projections, accumulator)
 	if err != nil {
 		return nil, err
+	}
+	if quotaAlerts != nil {
+		pipeline.SetUsageObserver(quotaAlerts.Service.TryObserve)
 	}
 	tokenstat.SetDefaultPipeline(pipeline)
 	quotaChecker := tokenstat.NewQuotaChecker(tokenstat2.NewQuotaReader(redisClient), dynamic.ShardCount)
@@ -486,6 +501,7 @@ func provideCleanup(
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
 	growthFulfillment *growth.FulfillmentService,
+	quotaAlerts *service.QuotaAlertRuntime,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -664,6 +680,12 @@ func provideCleanup(
 			{"GrowthFulfillmentService", func() error {
 				if growthFulfillment != nil {
 					growthFulfillment.Stop()
+				}
+				return nil
+			}},
+			{"QuotaAlertRuntime", func() error {
+				if quotaAlerts != nil {
+					quotaAlerts.Stop()
 				}
 				return nil
 			}},

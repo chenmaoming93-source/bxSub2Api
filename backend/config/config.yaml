@@ -86,6 +86,20 @@ external_api_key_provisioning:
   rate_limit_biz_per_minute: -1
   rate_limit_auth_per_minute: -1
 
+# User token quota alerts. If consumer_token is empty, the API reuses
+# external_api_key_provisioning.access_token automatically.
+token_quota_alert:
+  enabled: true
+  remaining_percent_threshold: 20
+  queue_size: 256
+  worker_count: 1
+  dedupe_ttl_seconds: 1800
+  include_observe_rules: false
+  consumer_token: ""
+  max_claim_limit: 100
+  default_claimed_ttl_seconds: 1800
+  retention_days: 90
+
 
 run_mode: "standard"
 timezone: "Asia/Shanghai"

@@ -154,7 +154,12 @@ func registerRoutes(
 	}
 	provHardening := middleware2.NewProvisioningHardening(provLimiter, nil)
 	provAuth := middleware2.ExternalProvisioningAuth(pc)
-	routes.RegisterIntegrationRoutes(v1, h.ExternalProvisioning, h.ExternalTokenUsage, h.ExternalSceneAccountUsage, provAuth, provHardening.Middleware())
+	logIngestAuth := middleware2.LogIngestAuth(cfg.LogIngest)
+	logIngestLimiter := middleware2.NewLogIngestRateLimiter(cfg.LogIngest.RequestsPerMinute)
+	logIngestRateLimit := middleware2.LogIngestRateLimit(logIngestLimiter)
+	logIngestBodyLimit := middleware2.RequestBodyLimit(cfg.LogIngest.RequestBodyLimitBytes())
+	tokenQuotaAlertAuth := middleware2.TokenQuotaAlertAuth(cfg.TokenQuotaAlert)
+	routes.RegisterIntegrationRoutes(v1, h.ExternalProvisioning, h.ExternalTokenUsage, h.ExternalSceneAccountUsage, h.LogIngest, h.TokenQuotaAlert, provAuth, provHardening.Middleware(), logIngestAuth, logIngestRateLimit, logIngestBodyLimit, tokenQuotaAlertAuth)
 
 	if err := rbac.RegisterKnownExclusions(r.Routes(), rbacRegistry); err != nil {
 		panic(err)

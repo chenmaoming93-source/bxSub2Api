@@ -21,7 +21,9 @@ type DynamicTokenRequestIdentity struct {
 }
 
 func checkDynamicTokenQuota(ctx context.Context, values map[tokenstat.DimensionCode]tokenstat.DimensionValue) error {
-	decisions := tokenstat.CheckDefaultQuota(ctx, time.Now(), values)
+	now := time.Now()
+	decisions := tokenstat.CheckDefaultQuota(ctx, now, values)
+	notifyDefaultQuotaAlertService(now, values, decisions)
 	if tokenstat.HasEnforcedDecision(decisions) {
 		return ErrDynamicTokenQuotaExceeded
 	}

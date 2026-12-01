@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -27,6 +28,21 @@ type snapshotWriterStub struct {
 	results []QuotaResetEntryResult
 	batches [][]StatisticIdentity
 	index   int
+}
+
+type quotaAlertClearerStub struct {
+	ruleIDs     [][]int64
+	userIDs     []int64
+	periodTypes []PeriodType
+	starts      []time.Time
+}
+
+func (s *quotaAlertClearerStub) ClearQuotaAlerts(_ context.Context, userID int64, ruleIDs []int64, periodType PeriodType, periodStart time.Time) error {
+	s.ruleIDs = append(s.ruleIDs, append([]int64(nil), ruleIDs...))
+	s.userIDs = append(s.userIDs, userID)
+	s.periodTypes = append(s.periodTypes, periodType)
+	s.starts = append(s.starts, periodStart)
+	return nil
 }
 
 func (s *snapshotWriterStub) SnapshotBatch(_ context.Context, identities []StatisticIdentity) ([]QuotaResetEntryResult, error) {
@@ -98,6 +114,29 @@ func TestQuotaResetServiceTerminalStatuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQuotaResetServiceClearsAlertKeysOnlyForCompletedEntries(t *testing.T) {
+	periodStart := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	identities := []StatisticIdentity{
+		{MatchedQuotaIDs: []int64{10}, Period: Period{Type: PeriodDay, Start: periodStart}, DimensionValues: map[DimensionCode]DimensionValue{DimensionUserID: Int64Value(101)}},
+		{MatchedQuotaIDs: []int64{20}, Period: Period{Type: PeriodDay, Start: periodStart}, DimensionValues: map[DimensionCode]DimensionValue{DimensionUserID: Int64Value(102)}},
+		{MatchedQuotaIDs: []int64{30}, Period: Period{Type: PeriodDay, Start: periodStart}, DimensionValues: map[DimensionCode]DimensionValue{DimensionUserID: Int64Value(103)}},
+	}
+	discovery := &discoveryStub{result: IdentityDiscoveryResult{Status: IdentityDiscoveryFound, Identities: identities}}
+	writer := &snapshotWriterStub{results: []QuotaResetEntryResult{
+		{Status: QuotaResetEntryReset}, {Status: QuotaResetEntryFailed}, {Status: QuotaResetEntryNoUsage},
+	}}
+	clearer := &quotaAlertClearerStub{}
+	service := NewQuotaResetService(discovery, writer, runtimeStub(true), 100)
+	service.SetQuotaAlertClearer(clearer)
+
+	_, err := service.ResetQuotaUsage(context.Background(), ResetIdentityDiscoveryRequest{MetricCode: MetricTotalTokens, PeriodType: PeriodDay})
+	require.NoError(t, err)
+	require.Equal(t, [][]int64{{10}, {30}}, clearer.ruleIDs)
+	require.Equal(t, []int64{101, 103}, clearer.userIDs)
+	require.Equal(t, []PeriodType{PeriodDay, PeriodDay}, clearer.periodTypes)
+	require.Equal(t, []time.Time{periodStart, periodStart}, clearer.starts)
 }
 
 func TestQuotaResetServiceDisabledAndValidationErrors(t *testing.T) {

@@ -76,13 +76,18 @@ type QuotaResetSnapshotWriter interface {
 	SnapshotBatch(ctx context.Context, identities []StatisticIdentity) ([]QuotaResetEntryResult, error)
 }
 
+type QuotaAlertClearer interface {
+	ClearQuotaAlerts(ctx context.Context, userID int64, ruleIDs []int64, periodType PeriodType, periodStart time.Time) error
+}
+
 type TokenStatisticsRuntime interface{ Enabled() bool }
 
 type QuotaResetService struct {
-	discovery QuotaResetIdentityDiscoverer
-	writer    QuotaResetSnapshotWriter
-	runtime   TokenStatisticsRuntime
-	batchSize int
+	discovery    QuotaResetIdentityDiscoverer
+	writer       QuotaResetSnapshotWriter
+	runtime      TokenStatisticsRuntime
+	batchSize    int
+	alertClearer QuotaAlertClearer
 }
 
 func NewQuotaResetService(discovery QuotaResetIdentityDiscoverer, writer QuotaResetSnapshotWriter, runtime TokenStatisticsRuntime, batchSize int) *QuotaResetService {
@@ -90,6 +95,12 @@ func NewQuotaResetService(discovery QuotaResetIdentityDiscoverer, writer QuotaRe
 		batchSize = defaultQuotaResetBatchSize
 	}
 	return &QuotaResetService{discovery: discovery, writer: writer, runtime: runtime, batchSize: batchSize}
+}
+
+func (s *QuotaResetService) SetQuotaAlertClearer(clearer QuotaAlertClearer) {
+	if s != nil {
+		s.alertClearer = clearer
+	}
 }
 
 func (s *QuotaResetService) ResetQuotaUsage(ctx context.Context, request ResetIdentityDiscoveryRequest) (QuotaResetResult, error) {
@@ -154,6 +165,9 @@ func (s *QuotaResetService) ResetQuotaUsage(ctx context.Context, request ResetId
 			default:
 				result.FailedCount++
 			}
+			if entry.Status == QuotaResetEntryReset || entry.Status == QuotaResetEntryNoUsage {
+				s.clearQuotaAlerts(ctx, batch[index])
+			}
 		}
 		if batchErr != nil {
 			slog.WarnContext(ctx, "dynamic token quota reset batch completed with errors", "batch_size", len(batch), "error", batchErr)
@@ -178,6 +192,26 @@ func (s *QuotaResetService) ResetQuotaUsage(ctx context.Context, request ResetId
 	}
 	s.logResult(request, result, started)
 	return result, nil
+}
+
+func (s *QuotaResetService) clearQuotaAlerts(ctx context.Context, identity StatisticIdentity) {
+	if s == nil || s.alertClearer == nil || len(identity.MatchedQuotaIDs) == 0 {
+		return
+	}
+	userID := identity.DimensionValues[DimensionUserID]
+	if userID.Type != ValueTypeInt64 || userID.Int64 <= 0 {
+		return
+	}
+	if err := s.alertClearer.ClearQuotaAlerts(ctx, userID.Int64, identity.MatchedQuotaIDs, identity.Period.Type, identity.Period.Start); err != nil {
+		slog.WarnContext(ctx, "failed to clear quota alert dedupe key after reset",
+			"projection_id", identity.ProjectionID,
+			"user_id", userID.Int64,
+			"period_type", identity.Period.Type,
+			"period_start", identity.Period.Start,
+			"rule_count", len(identity.MatchedQuotaIDs),
+			"error", err,
+		)
+	}
 }
 
 func quotaResetMatchedQuotas(rules []QuotaRule) []QuotaResetMatchedQuota {

@@ -104,23 +104,33 @@ func provideResetIdentityDiscoveryService(projections *tokenstat.ProjectionAdmin
 	return tokenstat.NewResetIdentityDiscoveryService(projections, dirty, aggregates, location, dynamic.MySQLBatchSize), nil
 }
 
-func provideQuotaResetService(discovery *tokenstat.ResetIdentityDiscoveryService, store *tokenstatrepo.RedisQuotaResetStore, runtime *tokenstat.RuntimeController, projections *tokenstat.ProjectionAdminService, cfg *config.Config) *tokenstat.QuotaResetService {
+func provideQuotaResetService(discovery *tokenstat.ResetIdentityDiscoveryService, store *tokenstatrepo.RedisQuotaResetStore, runtime *tokenstat.RuntimeController, projections *tokenstat.ProjectionAdminService, cfg *config.Config, quotaAlerts *service.QuotaAlertRuntime) *tokenstat.QuotaResetService {
 	projections.AttachQuotaResetBaselineReader(store)
-	return tokenstat.NewQuotaResetService(discovery, store, runtime, cfg.Gateway.DynamicTokenStatistics.BatchSize)
+	reset := tokenstat.NewQuotaResetService(discovery, store, runtime, cfg.Gateway.DynamicTokenStatistics.BatchSize)
+	if quotaAlerts != nil {
+		reset.SetQuotaAlertClearer(quotaAlerts.Service)
+	}
+	return reset
 }
 
-func provideDynamicTokenStatisticsBootstrap(client *ent.Client, aggregates *tokenstatrepo.Repository, redisClient *redis.Client, cfg *config.Config, projections *tokenstat.ProjectionAdminService) (*dynamicTokenStatisticsBootstrap, error) {
+func provideDynamicTokenStatisticsBootstrap(client *ent.Client, aggregates *tokenstatrepo.Repository, redisClient *redis.Client, cfg *config.Config, projections *tokenstat.ProjectionAdminService, quotaAlerts *service.QuotaAlertRuntime) (*dynamicTokenStatisticsBootstrap, error) {
 	if err := projections.RefreshActive(context.Background()); err != nil {
 		return nil, err
 	}
 	dynamic := cfg.Gateway.DynamicTokenStatistics
 	if !dynamic.Enabled {
+		if cfg.TokenQuotaAlert.Enabled {
+			log.Printf("token quota alerts enabled but dynamic token statistics is disabled")
+		}
 		return &dynamicTokenStatisticsBootstrap{}, nil
 	}
 	accumulator := tokenstatrepo.NewRedisAccumulator(redisClient, dynamic.ShardCount, dynamic.OrphanTTLDays)
 	pipeline, err := tokenstat.NewAsyncPipeline(dynamic.AsyncQueueCapacity, dynamic.WorkerCount, time.Duration(dynamic.RedisTimeoutMS)*time.Millisecond, dynamic.RedisRetryCount, dynamic.Timezone, projections, accumulator)
 	if err != nil {
 		return nil, err
+	}
+	if quotaAlerts != nil {
+		pipeline.SetUsageObserver(quotaAlerts.Service.TryObserve)
 	}
 	tokenstat.SetDefaultPipeline(pipeline)
 	quotaChecker := tokenstat.NewQuotaChecker(tokenstatrepo.NewQuotaReader(redisClient), dynamic.ShardCount)
@@ -197,6 +207,7 @@ func provideCleanup(
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	quotaFlusher *service.UserPlatformQuotaUsageFlusher,
 	growthFulfillment *growthservice.FulfillmentService,
+	quotaAlerts *service.QuotaAlertRuntime,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -376,6 +387,12 @@ func provideCleanup(
 			{"GrowthFulfillmentService", func() error {
 				if growthFulfillment != nil {
 					growthFulfillment.Stop()
+				}
+				return nil
+			}},
+			{"QuotaAlertRuntime", func() error {
+				if quotaAlerts != nil {
+					quotaAlerts.Stop()
 				}
 				return nil
 			}},

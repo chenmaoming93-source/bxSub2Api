@@ -65,6 +65,8 @@ type Handlers struct {
 	ExternalProvisioning      *ExternalProvisioningHandler
 	ExternalTokenUsage        *ExternalTokenUsageHandler
 	ExternalSceneAccountUsage *ExternalSceneAccountDailyUsageHandler
+	LogIngest                 *LogIngestHandler
+	TokenQuotaAlert           *TokenQuotaAlertHandler
 }
 
 // BuildInfo contains build-time information
