@@ -265,7 +265,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 				failedAccountIDs[account.ID] = struct{}{}
 				candidateFailures = appendModelCandidateFailure(candidateFailures, service.ModelCandidateFailure{
 					AccountID: account.ID, AccountName: account.Name, Model: routingModel,
-					Reason: "token_quota", Message: "Token quota exceeded",
+					Reason: "token_quota", Message: service.ModelCandidateTokenQuotaMessage,
 				})
 				continue
 			}
