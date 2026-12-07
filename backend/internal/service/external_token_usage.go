@@ -46,6 +46,7 @@ type ExternalTokenUsageService struct {
 	projections  ExternalTokenUsageProjectionProvider
 	quotaRules   ExternalTokenUsageQuotaProvider
 	historyQuery ExternalTokenUsageHistoryQuerier
+	groupUsers   ExternalGroupUserUsageReader
 	location     *time.Location
 	now          func() time.Time
 }
@@ -101,6 +102,10 @@ func (s *ExternalTokenUsageService) ConfigureCurrentUsage(reader ExternalTokenUs
 
 func (s *ExternalTokenUsageService) ConfigureHistoryQuery(queryer ExternalTokenUsageHistoryQuerier) {
 	s.historyQuery = queryer
+}
+
+func (s *ExternalTokenUsageService) ConfigureGroupUserUsage(reader ExternalGroupUserUsageReader) {
+	s.groupUsers = reader
 }
 
 func (s *ExternalTokenUsageService) ConfigureQuotaRules(provider ExternalTokenUsageQuotaProvider) {

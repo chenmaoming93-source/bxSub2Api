@@ -117,6 +117,7 @@ var ProviderSet = wire.NewSet(
 	NewContentModerationRepository,
 	NewAffiliateRepository,
 	NewExternalTokenUsageDimensionRepository,
+	NewExternalGroupUserUsageRepository,
 	NewTokenQuotaAlertRepository,
 	ProvideExternalTokenUsageCurrentReader,
 	NewUserPlatformQuotaRepository,     // T14: user × platform quota

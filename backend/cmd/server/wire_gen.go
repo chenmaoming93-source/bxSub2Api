@@ -309,7 +309,8 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	externalProvisioningHandler := provideExternalProvisioningHandler(configConfig, client, userRepository, apiKeyRepository, apiKeyService, groupRepository, accountRepository)
 	externalTokenUsageDimensionLookup := repository.NewExternalTokenUsageDimensionRepository(client)
 	externalTokenUsageCurrentReader := repository.ProvideExternalTokenUsageCurrentReader(redisClient, configConfig)
-	externalTokenUsageService, err := service.ProvideExternalTokenUsageService(externalTokenUsageDimensionLookup, externalTokenUsageCurrentReader, projectionAdminService, configConfig)
+	externalGroupUserUsageReader := repository.NewExternalGroupUserUsageRepository(db)
+	externalTokenUsageService, err := service.ProvideExternalTokenUsageService(externalTokenUsageDimensionLookup, externalTokenUsageCurrentReader, projectionAdminService, externalGroupUserUsageReader, configConfig)
 	if err != nil {
 		return nil, err
 	}

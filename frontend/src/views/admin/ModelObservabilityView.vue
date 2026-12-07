@@ -811,6 +811,16 @@ function dimensionLabelsFor(groupBy: ObservabilityGroupBy) {
       labels[row.key] = row.name || row.key
     }
   }
+  const observedRows = new Set([
+    ...(concurrencyHeatmap.value?.rows || []),
+    ...(heatmap.value?.rows || []),
+  ])
+  for (const key of observedRows) {
+    if (labels[key]) continue
+    if (groupBy === 'account_id') labels[key] = t('admin.observability.accountRef', { id: key })
+    else if (groupBy === 'group_id') labels[key] = t('admin.observability.groupRef', { id: key })
+    else if (groupBy === 'user_id') labels[key] = `${t('admin.observability.user')} #${key}`
+  }
   return labels
 }
 
@@ -924,7 +934,8 @@ const drilldownFocusContext = computed(() => {
   const focus = heatmapFocus.value
   if (!focus) return ''
   const concurrency = focus.actual == null ? '' : ` · ${focus.actual}/${focus.limit ?? 0}`
-  return t('admin.observability.heatmapFocus', { key: focus.key, column: focus.column, concurrency })
+  const key = heatmapRowLabels.value[focus.key] || focus.key
+  return t('admin.observability.heatmapFocus', { key, column: focus.column, concurrency })
 })
 
 function handleHeatmapSelection(selection: {

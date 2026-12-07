@@ -98,7 +98,7 @@ import ModelObservabilityView from '../ModelObservabilityView.vue'
 const AppLayoutStub = defineComponent({ name: 'AppLayout', template: '<div><slot /></div>' })
 const DrilldownPanelStub = defineComponent({
   name: 'DrilldownPanel',
-  props: ['focus'],
+  props: ['focus', 'focusContext'],
   template: '<div data-testid="drilldown" />',
 })
 const PressureHeatmapStub = defineComponent({

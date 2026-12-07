@@ -39,6 +39,7 @@ func RegisterIntegrationRoutes(
 			provisioning.POST("/token-usage/reset", tokenUsageHandler.ResetQuotaUsage)
 			provisioning.POST("/token-usage/query/group-api-key/daily", tokenUsageHandler.DailyQuery)
 			provisioning.POST("/token-usage/query/group-api-key/daily/csv", tokenUsageHandler.DailyQueryCSV)
+			provisioning.POST("/token-usage/query/group-users", tokenUsageHandler.GroupUsers)
 		}
 		if sceneAccountUsageHandler != nil {
 			provisioning.POST("/token-usage/query/scene-account/daily", sceneAccountUsageHandler.QueryDaily)

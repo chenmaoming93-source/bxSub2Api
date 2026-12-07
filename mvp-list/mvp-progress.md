@@ -1,11 +1,11 @@
 # MVP Progress
 
 - Protocol: `mvp-list/v1`
-- Source plan: `dashboard-demo/revision-v2/design-spec.md` + `prototype.html`（观测台历史基线） + `ERROR_LOG_INGEST_DESIGN.md`（`MVP-028`～`MVP-030` 日志接收批次） + `TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md`（`MVP-031`～`MVP-036` 限额告警批次）
+- Source plan: `dashboard-demo/revision-v2/design-spec.md` + `prototype.html`（观测台历史基线） + `ERROR_LOG_INGEST_DESIGN.md`（`MVP-028`～`MVP-030` 日志接收批次） + `TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md`（`MVP-031`～`MVP-036` 限额告警批次） + 用户于 2026-12-07 确认的“按分组查询全部用户 Token 用量”接口设计（`MVP-037`）
 - Target effort per MVP: 1 focused developer-day（当前限额告警批次）
 - Update batch size: 2 completed MVPs
-- Last updated: `2026-11-30T20:21:22+08:00`
-- Overall: `36/36 (100%)`
+- Last updated: `2026-12-07T16:05:58+08:00`
+- Overall: `37/37 (100%)`
 
 ## Status Rules
 
@@ -54,6 +54,7 @@
 | MVP-034 | [MVP-034-token-quota-alert-store.md](./MVP-034-token-quota-alert-store.md) | DONE | MVP-031 | 1 day | 2026-11-30 | [evidence](./MVP-034-token-quota-alert-store.md#completion-evidence) |
 | MVP-035 | [MVP-035-token-quota-alert-claim-api.md](./MVP-035-token-quota-alert-claim-api.md) | DONE | MVP-034 | 1 day | 2026-11-30 | [evidence](./MVP-035-token-quota-alert-claim-api.md#completion-evidence) |
 | MVP-036 | [MVP-036-token-quota-alert-pull-release.md](./MVP-036-token-quota-alert-pull-release.md) | DONE | MVP-034, MVP-035 | 1 day | 2026-11-30 | [evidence](./MVP-036-token-quota-alert-pull-release.md#completion-evidence) |
+| MVP-037 | [MVP-037-group-user-token-usage-api.md](./MVP-037-group-user-token-usage-api.md) | DONE | none | 1 day | 2026-12-07 | [evidence](./MVP-037-group-user-token-usage-api.md#completion-evidence) |
 
 ## Dependency Notes
 
@@ -73,6 +74,7 @@
 - 历史主动推送批次关键路径：`MVP-031 → MVP-032 → MVP-033`。
 - 当前拉取模型关键路径：`MVP-034 → MVP-035 → MVP-036`。
 - 同一规则/周期使用数据库活动键去重；领取 TTL 到期或额度重置后释放活动键。
+- 分组用户用量接口独立于既有 MVP 链路，直接复用 `usage_logs`、现有分组查询和集成鉴权。
 
 ## Planning Assumptions
 
@@ -100,3 +102,5 @@
 - 限额告警以剩余百分比为准；Sub2API 只落库，外部服务通过 claim 接口领取。
 - 不提供 ACK/NACK；claim 成功即视为交付，消费者负责持久化本地任务和通知重试。
 - `PENDING/CLAIMED` 持有数据库活动键；`EXPIRED/RESOLVED` 释放活动键。
+- `MVP-037` 默认只返回指定时间范围内在该分组产生过有效用量的用户，不对当前分组成员补零。
+- `MVP-037` 的“有效用量”沿用现有统计口径，即 `usage_logs.actual_cost > 0`；无用量返回 200 和空数组。

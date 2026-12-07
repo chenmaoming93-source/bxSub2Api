@@ -74,6 +74,13 @@ func (integrationTokenUsageServiceStub) QueryDailyUsageFilled(_ context.Context,
 	}, nil
 }
 
+func (integrationTokenUsageServiceStub) QueryGroupUserUsage(_ context.Context, _ service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error) {
+	return service.ExternalGroupUserUsageResult{
+		GroupID: 2, GroupName: "public", Timezone: "Asia/Shanghai",
+		Users: []service.ExternalGroupUserUsageUser{}, Total: 0, Page: 1, PageSize: 100,
+	}, nil
+}
+
 func (integrationProvisioningServiceStub) EnsurePlatformKey(_ context.Context, input service.EnsurePlatformKeyInput) (*service.EnsurePlatformKeyResult, error) {
 	groupID := int64(2)
 	return &service.EnsurePlatformKeyResult{
@@ -152,6 +159,28 @@ func TestIntegrationRoutes_TokenUsageExternalTokenOnlyAndUnique(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"periods"`) {
 		t.Fatalf("authorized status=%d body=%s", response.Code, response.Body.String())
 	}
+}
+
+func TestIntegrationRoutes_GroupUserUsageAuthAndUnique(t *testing.T) {
+	const token = "secret_0123456789abcdef0123456789abcdef"
+	router := integrationRouter(config.ExternalAPIKeyProvisioningConfig{Enabled: true, AccessToken: token})
+	path := "/api/v1/integrations/token-usage/query/group-users"
+	body := `{"group_name":"public"}`
+
+	count := 0
+	for _, route := range router.Routes() {
+		if route.Method == http.MethodPost && route.Path == path {
+			count++
+		}
+	}
+	require.Equal(t, 1, count)
+	require.Equal(t, http.StatusUnauthorized, performIntegrationRequest(router, path, "", body).Code)
+	require.Equal(t, http.StatusUnauthorized, performIntegrationRequest(router, path, "Bearer wrong-token", body).Code)
+
+	authorized := performIntegrationRequest(router, path, "Bearer "+token, body)
+	require.Equal(t, http.StatusOK, authorized.Code, authorized.Body.String())
+	require.Contains(t, authorized.Body.String(), `"group_name":"public"`)
+	require.Contains(t, authorized.Body.String(), `"users":[]`)
 }
 
 func TestIntegrationRoutes_TokenQuotaResetAuthEnabledDisabledAndUnique(t *testing.T) {

@@ -22,6 +22,7 @@ type ExternalTokenUsageQuerier interface {
 	QueryCurrentUsage(context.Context, service.ExternalTokenUsageInput) (service.ExternalTokenUsageResult, error)
 	QueryDailyUsage(context.Context, service.ExternalDailyUsageInput) (service.ExternalDailyUsageResult, error)
 	QueryDailyUsageFilled(context.Context, service.ExternalDailyUsageInput) (service.ExternalDailyUsageResult, error)
+	QueryGroupUserUsage(context.Context, service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error)
 }
 
 type quotaUsageResetter interface {
@@ -276,4 +277,76 @@ func (h *ExternalTokenUsageHandler) DailyQueryCSV(c *gin.Context) {
 	}
 	writer.Flush()
 	slog.Info("integration_token_usage_daily_csv", "event", "integration.token_usage_daily_csv", "source_ip", clientIP(c), "group_id", result.GroupID, "api_key_id", result.APIKeyID, "projection_id", result.ProjectionID, "days", len(result.Days), "result", "success")
+}
+
+type ExternalGroupUserUsageRequest struct {
+	GroupName string `json:"group_name"`
+	StartTime string `json:"start_time"`
+	EndTime   string `json:"end_time"`
+	Timezone  string `json:"timezone"`
+	Page      int    `json:"page"`
+	PageSize  int    `json:"page_size"`
+}
+
+func parseOptionalRFC3339(value string) (*time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+// GroupUsers returns per-user token usage for all users with effective usage
+// in one group. StartTime and EndTime are optional together and default to the
+// current calendar day in the requested or configured statistics timezone.
+func (h *ExternalTokenUsageHandler) GroupUsers(c *gin.Context) {
+	var request ExternalGroupUserUsageRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		response.Error(c, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	request.GroupName = strings.TrimSpace(request.GroupName)
+	request.Timezone = strings.TrimSpace(request.Timezone)
+	if request.GroupName == "" || len(request.GroupName) > 100 || len(request.Timezone) > 100 ||
+		request.Page < 0 || request.PageSize < 0 || request.PageSize > 1000 {
+		response.Error(c, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	startTime, err := parseOptionalRFC3339(request.StartTime)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	endTime, err := parseOptionalRFC3339(request.EndTime)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	if (startTime == nil) != (endTime == nil) {
+		response.Error(c, http.StatusBadRequest, "INVALID_REQUEST")
+		return
+	}
+	if h == nil || h.service == nil {
+		response.Error(c, http.StatusServiceUnavailable, "TOKEN_USAGE_UNAVAILABLE")
+		return
+	}
+	result, err := h.service.QueryGroupUserUsage(c.Request.Context(), service.ExternalGroupUserUsageInput{
+		GroupName: request.GroupName, StartTime: startTime, EndTime: endTime,
+		Timezone: request.Timezone, Page: request.Page, PageSize: request.PageSize,
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrTokenUsageUnavailable) {
+			response.Error(c, http.StatusServiceUnavailable, "TOKEN_USAGE_UNAVAILABLE")
+		} else {
+			response.ErrorFrom(c, err)
+		}
+		slog.Warn("integration_token_usage_group_users", "event", "integration.token_usage_group_users", "source_ip", clientIP(c), "result", "failure", "reason", err.Error())
+		return
+	}
+	response.Success(c, result)
+	slog.Info("integration_token_usage_group_users", "event", "integration.token_usage_group_users", "source_ip", clientIP(c), "group_id", result.GroupID, "users", result.Total, "page", result.Page, "page_size", result.PageSize, "result", "success")
 }

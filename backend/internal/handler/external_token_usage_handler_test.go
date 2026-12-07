@@ -22,6 +22,9 @@ type externalTokenUsageQuerierStub struct {
 	dailyErr    error
 	filled      service.ExternalDailyUsageResult
 	filledErr   error
+	groupResult service.ExternalGroupUserUsageResult
+	groupErr    error
+	groupQuery  func(service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error)
 }
 
 func (s externalTokenUsageQuerierStub) QueryCurrentUsage(context.Context, service.ExternalTokenUsageInput) (service.ExternalTokenUsageResult, error) {
@@ -34,6 +37,13 @@ func (s externalTokenUsageQuerierStub) QueryDailyUsage(context.Context, service.
 
 func (s externalTokenUsageQuerierStub) QueryDailyUsageFilled(context.Context, service.ExternalDailyUsageInput) (service.ExternalDailyUsageResult, error) {
 	return s.filled, s.filledErr
+}
+
+func (s externalTokenUsageQuerierStub) QueryGroupUserUsage(_ context.Context, input service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error) {
+	if s.groupQuery != nil {
+		return s.groupQuery(input)
+	}
+	return s.groupResult, s.groupErr
 }
 
 func performExternalTokenUsage(t *testing.T, stub externalTokenUsageQuerierStub, body string) *httptest.ResponseRecorder {
@@ -248,4 +258,86 @@ func TestExternalTokenUsageDailyCSVHandlerErrors(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, performExternalTokenUsageDailyCSV(t, externalTokenUsageQuerierStub{filledErr: service.ErrGroupNotFound}, valid).Code)
 	require.Equal(t, http.StatusNotFound, performExternalTokenUsageDailyCSV(t, externalTokenUsageQuerierStub{filledErr: service.ErrAPIKeyNotFound}, valid).Code)
 	require.Equal(t, http.StatusBadRequest, performExternalTokenUsageDailyCSV(t, externalTokenUsageQuerierStub{filledErr: service.ErrAPIKeyMismatch}, valid).Code)
+}
+
+func performExternalTokenUsageGroupUsers(t *testing.T, stub externalTokenUsageQuerierStub, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/integrations/token-usage/query/group-users", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	NewExternalTokenUsageHandlerWithQuerier(stub).GroupUsers(c)
+	return recorder
+}
+
+func TestExternalGroupUserUsageHandlerContract(t *testing.T) {
+	location := time.FixedZone("CST", 8*60*60)
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, location)
+	end := time.Date(2026, 12, 8, 0, 0, 0, 0, location)
+	var captured service.ExternalGroupUserUsageInput
+	stub := externalTokenUsageQuerierStub{groupQuery: func(input service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error) {
+		captured = input
+		return service.ExternalGroupUserUsageResult{
+			GroupID: 2, GroupName: "public", StartTime: start, EndTime: end, Timezone: "Asia/Shanghai",
+			Summary: service.ExternalGroupUserUsageSummary{UserCount: 1, RequestCount: 3, TotalTokens: 12500},
+			Users: []service.ExternalGroupUserUsageUser{{
+				UserID: 1, Username: "alice", Email: "alice@example.com", RequestCount: 3, TotalTokens: 12500,
+				Percentage: 100, FirstRequestAt: start, LastRequestAt: end,
+			}},
+			Total: 1, Page: 1, PageSize: 100,
+		}, nil
+	}}
+	response := performExternalTokenUsageGroupUsers(t, stub, `{
+		"group_name":" public ",
+		"start_time":"2026-12-01T00:00:00+08:00",
+		"end_time":"2026-12-08T00:00:00+08:00",
+		"timezone":"Asia/Shanghai",
+		"page":1,
+		"page_size":100
+	}`)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, "public", captured.GroupName)
+	require.Equal(t, "Asia/Shanghai", captured.Timezone)
+	require.Equal(t, 1, captured.Page)
+	require.Equal(t, 100, captured.PageSize)
+	require.NotNil(t, captured.StartTime)
+	require.NotNil(t, captured.EndTime)
+	body := response.Body.String()
+	require.Contains(t, body, `"group_id":2`)
+	require.Contains(t, body, `"request_count":3`)
+	require.Contains(t, body, `"total_tokens":12500`)
+	require.Contains(t, body, `"percentage":100`)
+	require.Contains(t, body, `"email":"alice@example.com"`)
+}
+
+func TestExternalGroupUserUsageHandlerDefaultsEmptyTimes(t *testing.T) {
+	var captured service.ExternalGroupUserUsageInput
+	stub := externalTokenUsageQuerierStub{groupQuery: func(input service.ExternalGroupUserUsageInput) (service.ExternalGroupUserUsageResult, error) {
+		captured = input
+		return service.ExternalGroupUserUsageResult{Users: []service.ExternalGroupUserUsageUser{}}, nil
+	}}
+	response := performExternalTokenUsageGroupUsers(t, stub, `{"group_name":"public"}`)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Nil(t, captured.StartTime)
+	require.Nil(t, captured.EndTime)
+}
+
+func TestExternalGroupUserUsageHandlerErrors(t *testing.T) {
+	valid := `{"group_name":"public"}`
+	for _, body := range []string{
+		`{}`,
+		`{"group_name":" "}`,
+		`{"group_name":"public","start_time":"not-a-time"}`,
+		`{"group_name":"public","start_time":"2026-12-01T00:00:00+08:00"}`,
+		`{"group_name":"public","page":-1}`,
+		`{"group_name":"public","page_size":1001}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, performExternalTokenUsageGroupUsers(t, externalTokenUsageQuerierStub{}, body).Code, "body=%s", body)
+	}
+	require.Equal(t, http.StatusNotFound, performExternalTokenUsageGroupUsers(t, externalTokenUsageQuerierStub{groupErr: service.ErrGroupNotFound}, valid).Code)
+	require.Equal(t, http.StatusBadRequest, performExternalTokenUsageGroupUsers(t, externalTokenUsageQuerierStub{groupErr: service.ErrInvalidGroupUserUsageRequest}, valid).Code)
+	unavailable := performExternalTokenUsageGroupUsers(t, externalTokenUsageQuerierStub{groupErr: service.ErrTokenUsageUnavailable}, valid)
+	require.Equal(t, http.StatusServiceUnavailable, unavailable.Code)
+	require.Contains(t, unavailable.Body.String(), "TOKEN_USAGE_UNAVAILABLE")
 }

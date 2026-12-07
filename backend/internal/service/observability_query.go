@@ -501,6 +501,35 @@ func (s *ObservabilityQueryService) concurrencyHeatmap(ctx context.Context, requ
 			}
 		}
 	}
+	if labelLoader, ok := s.loader.(SnapshotDimensionNameLoader); ok {
+		labelIDs := make([]int64, 0, len(rowSeen))
+		seenLabelIDs := make(map[int64]struct{}, len(rowSeen))
+		for key := range rowSeen {
+			id, parseErr := strconv.ParseInt(key, 10, 64)
+			if parseErr != nil || id <= 0 {
+				continue
+			}
+			if _, exists := seenLabelIDs[id]; exists {
+				continue
+			}
+			seenLabelIDs[id] = struct{}{}
+			labelIDs = append(labelIDs, id)
+		}
+		if len(labelIDs) > 0 {
+			dimension := groupBy
+			if dimension == "route" {
+				dimension = ""
+			}
+			if names, lookupErr := labelLoader.LoadSnapshotDimensionNames(ctx, dimension, labelIDs); lookupErr == nil {
+				for id, name := range names {
+					key := strconv.FormatInt(id, 10)
+					if _, exists := rowSeen[key]; exists && strings.TrimSpace(name) != "" {
+						rowNames[key] = strings.TrimSpace(name)
+					}
+				}
+			}
+		}
+	}
 	for sourceCell, current := range minutes {
 		limit := 0
 		for _, accountLimit := range current.accountLimits {

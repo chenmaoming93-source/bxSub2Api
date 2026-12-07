@@ -209,4 +209,20 @@ describe('PressureHeatmap', () => {
     await accountWrapper.get('button').trigger('mouseenter')
     expect(accountWrapper.text()).toContain('admin.observability.accountConcurrencyDenominator')
   })
+
+  it('explains why a sampled peak can exceed the limit at the same instant', () => {
+    const response: HeatmapResponse = {
+      meta, value_kind: 'sampled_concurrency', available: true,
+      rows: ['claude-pro-01'], columns: ['10:00'],
+      cells: [{
+        row: 'claude-pro-01', column: '10:00', value: 1.236, available: true,
+        actual_concurrency: 309, concurrency_limit: 250, sample_at: '2026-11-11T00:02:20Z',
+      }],
+    }
+    const wrapper = mount(PressureHeatmap, {
+      props: { response, valueKind: 'sampled_concurrency', singleAccountFiltered: true },
+    })
+    expect(wrapper.get('button').text()).toBe('309')
+    expect(wrapper.text()).toContain('admin.observability.concurrencyOverLimitExplanation')
+  })
 })

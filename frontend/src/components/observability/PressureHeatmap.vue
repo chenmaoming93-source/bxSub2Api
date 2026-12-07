@@ -59,6 +59,13 @@
           </tr>
         </tbody>
       </table>
+      <p
+        v-if="valueKind === 'sampled_concurrency' && hasOverLimitSample"
+        class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        role="note"
+      >
+        {{ t('admin.observability.concurrencyOverLimitExplanation') }}
+      </p>
     </div>
     <div v-else class="py-10 text-center text-sm text-gray-400">{{ t('admin.observability.noHeatmapRows') }}</div>
   </article>
@@ -111,6 +118,13 @@ const valueKindLabel = computed(() => {
   return props.valueKind
 })
 const maximum = computed(() => Math.max(1, ...matrix.value.cells.flat().filter((cell) => cell.available).map((cell) => cell.value)))
+const hasOverLimitSample = computed(() =>
+  matrix.value.cells.flat().some((cell) =>
+    cell.available
+    && (cell.concurrency_limit || 0) > 0
+    && (cell.actual_concurrency || 0) > (cell.concurrency_limit || 0),
+  ),
+)
 
 function heatColor(cell: HeatmapMatrix['cells'][number][number]) {
   let ratio = cell.value

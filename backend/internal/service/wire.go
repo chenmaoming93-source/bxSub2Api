@@ -66,7 +66,7 @@ func ProvideSceneAccountDailyUsageService(entClient *dbent.Client, projections *
 	return NewSceneAccountDailyUsageService(entClient, projections, runtime, location), nil
 }
 
-func ProvideExternalTokenUsageService(lookup ExternalTokenUsageDimensionLookup, reader ExternalTokenUsageCurrentReader, projections *tokenstat.ProjectionAdminService, cfg *config.Config) (*ExternalTokenUsageService, error) {
+func ProvideExternalTokenUsageService(lookup ExternalTokenUsageDimensionLookup, reader ExternalTokenUsageCurrentReader, projections *tokenstat.ProjectionAdminService, groupUsers ExternalGroupUserUsageReader, cfg *config.Config) (*ExternalTokenUsageService, error) {
 	location, err := time.LoadLocation(cfg.Gateway.DynamicTokenStatistics.Timezone)
 	if err != nil {
 		return nil, err
@@ -74,6 +74,7 @@ func ProvideExternalTokenUsageService(lookup ExternalTokenUsageDimensionLookup, 
 	svc := NewExternalTokenUsageService(lookup)
 	svc.ConfigureCurrentUsage(reader, projections, location)
 	svc.ConfigureHistoryQuery(projections)
+	svc.ConfigureGroupUserUsage(groupUsers)
 	svc.ConfigureQuotaRules(projections)
 	return svc, nil
 }
