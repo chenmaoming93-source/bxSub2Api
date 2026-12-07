@@ -429,6 +429,8 @@ type ModelCandidateFailure struct {
 	Message     string
 }
 
+const ModelCandidateTokenQuotaMessage = "token额度用完，请通过飞书的糯米平台申请，发送额度重置，等待板块负责人审批通过后自动重置额度，有问题请联系模型平台管理员"
+
 // ModelCandidatesExhaustedError preserves candidate-level quota failures so
 // the handler can combine them with failures from candidates already sent to
 // an upstream.
@@ -2598,7 +2600,7 @@ func (s *GatewayService) trySelectRouteCandidateAccountsWithModel(ctx context.Co
 			if errors.Is(err, ErrDynamicTokenQuotaExceeded) {
 				*candidateFailures = append(*candidateFailures, ModelCandidateFailure{
 					AccountID: acc.ID, AccountName: acc.Name, Model: routingModel,
-					Reason: "token_quota", Message: "Token quota exceeded",
+					Reason: "token_quota", Message: ModelCandidateTokenQuotaMessage,
 				})
 				logger.LegacyPrintf("service.gateway", "[ModelRouting] Dynamic quota excluded account=%d model=%s", acc.ID, routingModel)
 				continue

@@ -108,6 +108,35 @@ describe('PressureHeatmap', () => {
     expect(wrapper.get('[title="admin.observability.heatmapErrorRateHelp"]').text()).toContain('admin.observability.errorRate')
   })
 
+  it('formats token rate with token/s instead of a percentage', async () => {
+    const response: HeatmapResponse = {
+      meta, value_kind: 'token_rate', available: true,
+      rows: ['7'], columns: ['10:00'],
+      cells: [{ row: '7', column: '10:00', value: 123.4, available: true }],
+    }
+    const wrapper = mount(PressureHeatmap, {
+      props: { response, valueKind: 'token_rate' },
+    })
+
+    expect(wrapper.get('button').text()).toBe('123.4 token/s')
+    expect(wrapper.get('button').text()).not.toContain('%')
+    await wrapper.get('button').trigger('mouseenter')
+    expect(wrapper.text()).toContain('123.4 token/s')
+  })
+
+  it('keeps the error rate as a percentage', () => {
+    const response: HeatmapResponse = {
+      meta, value_kind: 'error_rate', available: true,
+      rows: ['7'], columns: ['10:00'],
+      cells: [{ row: '7', column: '10:00', value: 0.12, available: true }],
+    }
+    const wrapper = mount(PressureHeatmap, {
+      props: { response, valueKind: 'error_rate' },
+    })
+
+    expect(wrapper.get('button').text()).toBe('12.0%')
+  })
+
   it('shows paired actual/limit values and sample time in the hover tooltip', async () => {
     const response: HeatmapResponse = {
       meta, value_kind: 'sampled_concurrency', available: true,
@@ -120,10 +149,27 @@ describe('PressureHeatmap', () => {
     const wrapper = mount(PressureHeatmap, {
       props: { response, valueKind: 'sampled_concurrency', singleAccountFiltered: true },
     })
+    expect(wrapper.get('button').text()).toBe('8')
     await wrapper.get('button').trigger('mouseenter')
     expect(wrapper.text()).toContain('8 / 10')
     expect(wrapper.text()).toContain('admin.observability.accountConcurrencyDenominator')
     expect(wrapper.text()).toContain('admin.observability.samplePeakTime')
+  })
+
+  it('renders sampled concurrency as the actual count instead of a rounded ratio', () => {
+    const response: HeatmapResponse = {
+      meta, value_kind: 'sampled_concurrency', available: true,
+      rows: ['a', 'b'], columns: ['10:00'],
+      cells: [
+        { row: 'a', column: '10:00', value: 0.1, available: true, actual_concurrency: 2, concurrency_limit: 20 },
+        { row: 'b', column: '10:00', value: 0.7, available: true, actual_concurrency: 14, concurrency_limit: 20 },
+      ],
+    }
+    const wrapper = mount(PressureHeatmap, {
+      props: { response, valueKind: 'sampled_concurrency' },
+    })
+
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['2', '14'])
   })
 
   it('colors sampled concurrency by absolute saturation instead of screen maximum', () => {

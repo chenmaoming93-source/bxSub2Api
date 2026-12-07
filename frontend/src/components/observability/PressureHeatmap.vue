@@ -23,10 +23,10 @@
         </div>
         <div v-if="valueKind === 'sampled_concurrency'" class="mt-2">
           <strong class="block text-lg text-gray-900 dark:text-white">{{ hovered.cell.actual_concurrency ?? 0 }} / {{ hovered.cell.concurrency_limit ?? 0 }}</strong>
-          <span class="mt-1 block text-gray-500">{{ valueKind === 'sampled_concurrency' ? concurrencyDenominatorLabel : formatValue(hovered.cell.value) }}</span>
+          <span class="mt-1 block text-gray-500">{{ valueKind === 'sampled_concurrency' ? concurrencyDenominatorLabel : formatValue(hovered.cell) }}</span>
           <span v-if="hovered.cell.sample_at" class="mt-1 block text-gray-400">{{ t('admin.observability.samplePeakTime', { time: formatTime(hovered.cell.sample_at) }) }}</span>
         </div>
-        <div v-else class="mt-2 font-mono text-base text-gray-900 dark:text-white">{{ formatValue(hovered.cell.value) }}</div>
+        <div v-else class="mt-2 font-mono text-base text-gray-900 dark:text-white">{{ formatValue(hovered.cell) }}</div>
       </div>
       <table class="min-w-full border-separate border-spacing-1 text-xs">
         <thead>
@@ -52,7 +52,7 @@
                 @blur="hovered = null"
                 @click="$emit('select', { row, column: matrix.columns[columnIndex], cell })"
               >
-                {{ formatValue(cell.value) }}
+                {{ formatValue(cell) }}
               </button>
               <div v-else class="flex h-10 w-full min-w-16 items-center justify-center rounded-md bg-gray-100 text-gray-400 dark:bg-dark-700">—</div>
             </td>
@@ -124,9 +124,11 @@ function heatColor(cell: HeatmapMatrix['cells'][number][number]) {
   return statusFor(Math.min(1, Math.max(0, ratio))).backgroundColor
 }
 
-function formatValue(value: number) {
-  if (props.valueKind.endsWith('_rate')) return `${(value * 100).toFixed(1)}%`
-  return value.toFixed(props.valueKind === 'token_rate' ? 1 : 0)
+function formatValue(cell: HeatmapMatrix['cells'][number][number]) {
+  if (props.valueKind === 'sampled_concurrency') return String(cell.actual_concurrency ?? 0)
+  if (props.valueKind === 'error_rate') return `${(cell.value * 100).toFixed(1)}%`
+  if (props.valueKind === 'token_rate') return `${cell.value.toFixed(1)} token/s`
+  return cell.value.toFixed(0)
 }
 
 function rowLabel(row: string) {
@@ -138,7 +140,7 @@ function tooltipTitle(row: string, columnIndex: number, cell: HeatmapMatrix['cel
   if (props.valueKind === 'sampled_concurrency') {
     return `${label} · ${matrix.value.columns[columnIndex]} · ${cell.actual_concurrency ?? 0}/${cell.concurrency_limit ?? 0} · ${cell.sample_at || t('admin.observability.noSampleTime')}`
   }
-  return `${label} · ${matrix.value.columns[columnIndex]} · ${formatValue(cell.value)}`
+  return `${label} · ${matrix.value.columns[columnIndex]} · ${formatValue(cell)}`
 }
 
 function formatTime(value: string) {

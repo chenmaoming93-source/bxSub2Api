@@ -21,6 +21,17 @@ const (
 	RunModeSimple   = "simple"
 )
 
+const (
+	defaultLogIngestDir          = "/var/log/iba/aiwork"
+	defaultLogIngestActiveFile   = "info.log"
+	defaultLogIngestBackupFile   = "info.log.1"
+	defaultLogIngestMaxFileBytes = int64(100 * 1024 * 1024)
+	defaultLogIngestMaxUpload    = int64(100 * 1024 * 1024)
+	defaultLogIngestMinFreeBytes = int64(1024 * 1024 * 1024)
+	defaultLogIngestRateLimit    = 120
+	logIngestMultipartOverhead   = int64(64 * 1024)
+)
+
 // 使用量记录队列溢出策略
 const (
 	UsageRecordOverflowPolicyDrop   = "drop"
@@ -102,6 +113,8 @@ type Config struct {
 	Update                     UpdateConfig                     `mapstructure:"update"`
 	Idempotency                IdempotencyConfig                `mapstructure:"idempotency"`
 	ExternalAPIKeyProvisioning ExternalAPIKeyProvisioningConfig `mapstructure:"external_api_key_provisioning"`
+	LogIngest                  LogIngestConfig                  `mapstructure:"log_ingest"`
+	TokenQuotaAlert            TokenQuotaAlertConfig            `mapstructure:"token_quota_alert"`
 	RBAC                       RBACConfig                       `mapstructure:"rbac"`
 	Growth                     GrowthConfig                     `mapstructure:"growth"`
 }
@@ -135,6 +148,42 @@ type ExternalAPIKeyProvisioningConfig struct {
 	AccessToken            string `mapstructure:"access_token"`
 	RateLimitBizPerMinute  int    `mapstructure:"rate_limit_biz_per_minute"`
 	RateLimitAuthPerMinute int    `mapstructure:"rate_limit_auth_per_minute"`
+}
+
+// LogIngestConfig controls the trusted integration endpoint that appends uploaded log files.
+type LogIngestConfig struct {
+	Enabled           bool   `mapstructure:"enabled"`
+	AccessToken       string `mapstructure:"access_token"`
+	Dir               string `mapstructure:"dir"`
+	ActiveFile        string `mapstructure:"active_file"`
+	BackupFile        string `mapstructure:"backup_file"`
+	MaxFileBytes      int64  `mapstructure:"max_file_bytes"`
+	MaxUploadBytes    int64  `mapstructure:"max_upload_bytes"`
+	MinFreeBytes      int64  `mapstructure:"min_free_bytes"`
+	RequestsPerMinute int    `mapstructure:"requests_per_minute"`
+}
+
+// TokenQuotaAlertConfig controls low-remaining user token quota notifications.
+type TokenQuotaAlertConfig struct {
+	Enabled                   bool    `mapstructure:"enabled"`
+	RemainingPercentThreshold float64 `mapstructure:"remaining_percent_threshold"`
+	QueueSize                 int     `mapstructure:"queue_size"`
+	WorkerCount               int     `mapstructure:"worker_count"`
+	DedupeTTLSeconds          int     `mapstructure:"dedupe_ttl_seconds"`
+	IncludeObserveRules       bool    `mapstructure:"include_observe_rules"`
+	ConsumerToken             string  `mapstructure:"consumer_token"`
+	MaxClaimLimit             int     `mapstructure:"max_claim_limit"`
+	DefaultClaimedTTLSeconds  int     `mapstructure:"default_claimed_ttl_seconds"`
+	RetentionDays             int     `mapstructure:"retention_days"`
+}
+
+// RequestBodyLimitBytes accounts for multipart framing in addition to the file payload.
+func (c LogIngestConfig) RequestBodyLimitBytes() int64 {
+	maxUpload := c.MaxUploadBytes
+	if maxUpload <= 0 {
+		maxUpload = defaultLogIngestMaxUpload
+	}
+	return maxUpload + logIngestMultipartOverhead
 }
 
 // LDAPConfig controls optional LDAP/Active Directory password authentication.
@@ -1613,6 +1662,11 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	cfg.Server.FrontendURL = strings.TrimSpace(cfg.Server.FrontendURL)
 	cfg.JWT.Secret = strings.TrimSpace(cfg.JWT.Secret)
 	cfg.ExternalAPIKeyProvisioning.AccessToken = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
+	normalizeLogIngestCredentials(&cfg)
+	cfg.LogIngest.Dir = strings.TrimSpace(cfg.LogIngest.Dir)
+	cfg.LogIngest.ActiveFile = strings.TrimSpace(cfg.LogIngest.ActiveFile)
+	cfg.LogIngest.BackupFile = strings.TrimSpace(cfg.LogIngest.BackupFile)
+	normalizeTokenQuotaAlertCredentials(&cfg)
 	cfg.LinuxDo.ClientID = strings.TrimSpace(cfg.LinuxDo.ClientID)
 	cfg.LinuxDo.ClientSecret = strings.TrimSpace(cfg.LinuxDo.ClientSecret)
 	cfg.LinuxDo.AuthorizeURL = strings.TrimSpace(cfg.LinuxDo.AuthorizeURL)
@@ -1729,11 +1783,52 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	return &cfg, nil
 }
 
+func normalizeTokenQuotaAlertCredentials(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	token := strings.TrimSpace(cfg.TokenQuotaAlert.ConsumerToken)
+	if token == "" {
+		token = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
+	}
+	cfg.TokenQuotaAlert.ConsumerToken = token
+}
+
+func normalizeLogIngestCredentials(cfg *Config) {
+	if cfg == nil {
+		return
+	}
+	token := strings.TrimSpace(cfg.LogIngest.AccessToken)
+	if token == "" {
+		token = strings.TrimSpace(cfg.ExternalAPIKeyProvisioning.AccessToken)
+	}
+	cfg.LogIngest.AccessToken = token
+}
+
 func setDefaults() {
 	viper.SetDefault("run_mode", RunModeStandard)
 	viper.SetDefault("growth.crypto.time_window", "5m")
 	viper.SetDefault("external_api_key_provisioning.enabled", false)
 	viper.SetDefault("external_api_key_provisioning.access_token", "")
+	viper.SetDefault("log_ingest.enabled", false)
+	viper.SetDefault("log_ingest.access_token", "")
+	viper.SetDefault("log_ingest.dir", defaultLogIngestDir)
+	viper.SetDefault("log_ingest.active_file", defaultLogIngestActiveFile)
+	viper.SetDefault("log_ingest.backup_file", defaultLogIngestBackupFile)
+	viper.SetDefault("log_ingest.max_file_bytes", defaultLogIngestMaxFileBytes)
+	viper.SetDefault("log_ingest.max_upload_bytes", defaultLogIngestMaxUpload)
+	viper.SetDefault("log_ingest.min_free_bytes", defaultLogIngestMinFreeBytes)
+	viper.SetDefault("log_ingest.requests_per_minute", defaultLogIngestRateLimit)
+	viper.SetDefault("token_quota_alert.enabled", false)
+	viper.SetDefault("token_quota_alert.remaining_percent_threshold", 20.0)
+	viper.SetDefault("token_quota_alert.queue_size", 256)
+	viper.SetDefault("token_quota_alert.worker_count", 1)
+	viper.SetDefault("token_quota_alert.dedupe_ttl_seconds", 1800)
+	viper.SetDefault("token_quota_alert.include_observe_rules", false)
+	viper.SetDefault("token_quota_alert.consumer_token", "")
+	viper.SetDefault("token_quota_alert.max_claim_limit", 100)
+	viper.SetDefault("token_quota_alert.default_claimed_ttl_seconds", 1800)
+	viper.SetDefault("token_quota_alert.retention_days", 90)
 
 	// Server
 	viper.SetDefault("server.host", "0.0.0.0")
@@ -2229,6 +2324,12 @@ func (c *Config) Validate() error {
 		if len([]byte(token)) < 32 || strings.IndexFunc(token, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }) >= 0 {
 			return fmt.Errorf("external_api_key_provisioning.access_token must be at least 32 bytes and contain no whitespace")
 		}
+	}
+	if err := validateLogIngestConfig(c.LogIngest); err != nil {
+		return err
+	}
+	if err := validateTokenQuotaAlertConfig(c.TokenQuotaAlert); err != nil {
+		return err
 	}
 	if err := validateGatewayDynamicTokenStatistics(c.Gateway.DynamicTokenStatistics); err != nil {
 		return err
@@ -3102,6 +3203,86 @@ func (c *Config) Validate() error {
 	}
 	if err := ValidateDingTalkConfig(c.DingTalk); err != nil {
 		return fmt.Errorf("dingtalk_connect: %w", err)
+	}
+	return nil
+}
+
+func validateLogIngestConfig(cfg LogIngestConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	token := strings.TrimSpace(cfg.AccessToken)
+	if token == "" {
+		return fmt.Errorf("log_ingest.access_token is required when enabled")
+	}
+	if len([]byte(token)) < 32 || strings.IndexFunc(token, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\r' || r == '\n'
+	}) >= 0 {
+		return fmt.Errorf("log_ingest.access_token must be at least 32 bytes and contain no whitespace")
+	}
+	if strings.TrimSpace(cfg.Dir) == "" {
+		return fmt.Errorf("log_ingest.dir is required when enabled")
+	}
+	for name, value := range map[string]string{
+		"active_file": cfg.ActiveFile,
+		"backup_file": cfg.BackupFile,
+	} {
+		value = strings.TrimSpace(value)
+		if value == "" || value == "." || value == ".." || strings.ContainsAny(value, `/\`) {
+			return fmt.Errorf("log_ingest.%s must be a file name without path separators", name)
+		}
+	}
+	if strings.TrimSpace(cfg.ActiveFile) == strings.TrimSpace(cfg.BackupFile) {
+		return fmt.Errorf("log_ingest.active_file and log_ingest.backup_file must differ")
+	}
+	if cfg.MaxFileBytes <= 0 {
+		return fmt.Errorf("log_ingest.max_file_bytes must be positive")
+	}
+	if cfg.MaxUploadBytes <= 0 || cfg.MaxUploadBytes > cfg.MaxFileBytes {
+		return fmt.Errorf("log_ingest.max_upload_bytes must be positive and no greater than max_file_bytes")
+	}
+	if cfg.MinFreeBytes < 0 {
+		return fmt.Errorf("log_ingest.min_free_bytes must be non-negative")
+	}
+	if cfg.RequestsPerMinute <= 0 {
+		return fmt.Errorf("log_ingest.requests_per_minute must be positive")
+	}
+	return nil
+}
+
+func validateTokenQuotaAlertConfig(cfg TokenQuotaAlertConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.RemainingPercentThreshold <= 0 || cfg.RemainingPercentThreshold > 100 {
+		return fmt.Errorf("token_quota_alert.remaining_percent_threshold must be greater than 0 and no greater than 100")
+	}
+	token := strings.TrimSpace(cfg.ConsumerToken)
+	if token == "" {
+		return fmt.Errorf("token_quota_alert.consumer_token is required when enabled")
+	}
+	if len([]byte(token)) < 32 || strings.IndexFunc(token, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\r' || r == '\n'
+	}) >= 0 {
+		return fmt.Errorf("token_quota_alert.consumer_token must be at least 32 bytes and contain no whitespace")
+	}
+	if cfg.QueueSize <= 0 {
+		return fmt.Errorf("token_quota_alert.queue_size must be positive")
+	}
+	if cfg.WorkerCount <= 0 {
+		return fmt.Errorf("token_quota_alert.worker_count must be positive")
+	}
+	if cfg.DedupeTTLSeconds <= 0 {
+		return fmt.Errorf("token_quota_alert.dedupe_ttl_seconds must be positive")
+	}
+	if cfg.MaxClaimLimit <= 0 || cfg.MaxClaimLimit > 100 {
+		return fmt.Errorf("token_quota_alert.max_claim_limit must be between 1 and 100")
+	}
+	if cfg.DefaultClaimedTTLSeconds < 60 || cfg.DefaultClaimedTTLSeconds > 3600 {
+		return fmt.Errorf("token_quota_alert.default_claimed_ttl_seconds must be between 60 and 3600")
+	}
+	if cfg.RetentionDays <= 0 {
+		return fmt.Errorf("token_quota_alert.retention_days must be positive")
 	}
 	return nil
 }

@@ -56,6 +56,9 @@ func TestDynamicTokenQuotaObserveEnforceAndFailOpen(t *testing.T) {
 			require.Len(t, decisions, tc.count)
 			if tc.count > 0 {
 				require.Equal(t, tc.enforced, decisions[0].Enforced)
+				require.Equal(t, rule.ID, decisions[0].Rule.ID)
+				require.Equal(t, rule.PeriodType, decisions[0].Period.Type)
+				require.False(t, decisions[0].Period.Start.IsZero())
 			}
 		})
 	}

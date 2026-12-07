@@ -456,7 +456,13 @@ func (s *ObservabilityQueryService) concurrencyHeatmap(ctx context.Context, requ
 		sampleAt      time.Time
 		ratio         float64
 	}
+	type minuteValue struct {
+		actual        int
+		accountLimits map[int64]int
+		sampleAt      time.Time
+	}
 	values := make(map[cellKey]heatValue)
+	minutes := make(map[cellKey]*minuteValue)
 	rowSeen := make(map[string]struct{})
 	rowNames := make(map[string]string)
 	for _, row := range history.Rows {
@@ -474,19 +480,47 @@ func (s *ObservabilityQueryService) concurrencyHeatmap(ctx context.Context, requ
 		if name := strings.TrimSpace(row.DimensionName); name != "" {
 			rowNames[key] = name
 		}
-		column := alignAPIBucket(row.BucketStart, request.Bucket)
-		keyCell := cellKey{row: key, column: column}
 		actual, limit, sampledAt := row.PeakRatioActual, row.PeakRatioLimit, row.PeakRatioSampleAt
 		if limit <= 0 {
 			actual, limit = row.CurrentPeak, row.EffectiveLimit
 			sampledAt = row.LastSampledAt
 		}
 		if limit > 0 {
-			current := heatValue{actual: actual, limit: limit, sampleAt: sampledAt, ratio: float64(actual) / float64(limit)}
-			existing, exists := values[keyCell]
-			if !exists || current.ratio > existing.ratio {
-				values[keyCell] = current
+			minuteKey := cellKey{row: key, column: row.BucketStart.UTC()}
+			current, exists := minutes[minuteKey]
+			if !exists {
+				current = &minuteValue{accountLimits: make(map[int64]int)}
+				minutes[minuteKey] = current
 			}
+			current.actual += actual
+			if existingLimit := current.accountLimits[row.AccountID]; limit > existingLimit {
+				current.accountLimits[row.AccountID] = limit
+			}
+			if sampledAt.After(current.sampleAt) {
+				current.sampleAt = sampledAt
+			}
+		}
+	}
+	for sourceCell, current := range minutes {
+		limit := 0
+		for _, accountLimit := range current.accountLimits {
+			limit += accountLimit
+		}
+		if limit <= 0 {
+			continue
+		}
+		aggregated := heatValue{
+			actual: current.actual, limit: limit,
+			sampleAt: current.sampleAt, ratio: float64(current.actual) / float64(limit),
+		}
+		targetCell := cellKey{
+			row:    sourceCell.row,
+			column: alignAPIBucket(sourceCell.column, request.Bucket),
+		}
+		existing, exists := values[targetCell]
+		if !exists || aggregated.ratio > existing.ratio ||
+			(aggregated.ratio == existing.ratio && aggregated.sampleAt.After(existing.sampleAt)) {
+			values[targetCell] = aggregated
 		}
 	}
 	response := observability.HeatmapResponse{

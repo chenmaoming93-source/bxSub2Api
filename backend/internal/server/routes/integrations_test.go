@@ -3,10 +3,14 @@ package routes
 import (
 	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
@@ -22,6 +26,20 @@ type integrationProvisioningServiceStub struct{}
 type integrationTokenUsageServiceStub struct{}
 
 type integrationQuotaResetterStub struct{}
+
+type integrationQuotaAlertClaimerStub struct{}
+
+func (integrationQuotaAlertClaimerStub) Claim(context.Context, int, time.Duration) ([]service.TokenQuotaAlert, error) {
+	start := time.Date(2026, 11, 30, 0, 0, 0, 0, time.FixedZone("CST", 8*60*60))
+	return []service.TokenQuotaAlert{{
+		ID: 1, EventID: "event-1", UserID: 42, RuleID: 18, RuleName: "daily",
+		ProjectionID: 7, MetricCode: "total_tokens", RuleMode: "ENFORCE",
+		PeriodType: "D", PeriodStart: start, PeriodEnd: start.Add(24 * time.Hour),
+		QuotaLimit: 1000, QuotaUsed: 850, QuotaRemaining: 150,
+		RemainingPercent: 15, ThresholdPercent: 20,
+		Dimensions: map[string]any{"user_id": float64(42)},
+	}}, nil
+}
 
 func (integrationQuotaResetterStub) ResetQuotaUsage(context.Context, tokenstat.ResetIdentityDiscoveryRequest) (tokenstat.QuotaResetResult, error) {
 	return tokenstat.QuotaResetResult{Status: tokenstat.QuotaResetStatusReset, MatchedQuotaCount: 1, MatchedUsageCount: 1, ResetCount: 1}, nil
@@ -82,8 +100,14 @@ func integrationRouter(cfg config.ExternalAPIKeyProvisioningConfig) *gin.Engine 
 		handler.NewExternalProvisioningHandler(integrationProvisioningServiceStub{}),
 		handler.NewExternalTokenUsageHandlerWithServices(integrationTokenUsageServiceStub{}, integrationQuotaResetterStub{}, integrationTokenUsageServiceStub{}),
 		handler.NewExternalSceneAccountDailyUsageHandlerWithQuerier(integrationTokenUsageServiceStub{}),
+		nil,
+		nil,
 		middleware.ExternalProvisioningAuth(cfg),
 		middleware.NewProvisioningHardening(nil, nil).Middleware(),
+		nil,
+		nil,
+		nil,
+		nil,
 	)
 	return router
 }
@@ -157,7 +181,7 @@ func TestIntegrationRoutesTokenUsageDoesNotRequireProvisioningHandler(t *testing
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	v1 := router.Group("/api/v1")
-	RegisterIntegrationRoutes(v1, nil, handler.NewExternalTokenUsageHandlerWithServices(integrationTokenUsageServiceStub{}, integrationQuotaResetterStub{}, integrationTokenUsageServiceStub{}), nil, func(c *gin.Context) { c.Next() }, func(c *gin.Context) { c.Next() })
+	RegisterIntegrationRoutes(v1, nil, handler.NewExternalTokenUsageHandlerWithServices(integrationTokenUsageServiceStub{}, integrationQuotaResetterStub{}, integrationTokenUsageServiceStub{}), nil, nil, nil, func(c *gin.Context) { c.Next() }, func(c *gin.Context) { c.Next() }, nil, nil, nil, nil)
 	routes := router.Routes()
 	found := false
 	for _, route := range routes {
@@ -166,6 +190,128 @@ func TestIntegrationRoutesTokenUsageDoesNotRequireProvisioningHandler(t *testing
 		}
 	}
 	require.True(t, found)
+}
+
+func TestIntegrationRoutesLogIngestUsesSeparateTokenAndAppendsFile(t *testing.T) {
+	const token = "log_ingest_0123456789abcdef0123456789abcdef"
+	logCfg := config.LogIngestConfig{
+		Enabled:        true,
+		AccessToken:    token,
+		Dir:            t.TempDir(),
+		ActiveFile:     "info.log",
+		BackupFile:     "info.log.1",
+		MaxFileBytes:   1024,
+		MaxUploadBytes: 1024,
+	}
+	fullCfg := &config.Config{LogIngest: logCfg}
+	logHandler := handler.NewLogIngestHandler(service.NewLogIngestService(fullCfg), fullCfg)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	v1 := router.Group("/api/v1")
+	RegisterIntegrationRoutes(
+		v1,
+		nil,
+		nil,
+		nil,
+		logHandler,
+		nil,
+		func(c *gin.Context) { c.Next() },
+		func(c *gin.Context) { c.Next() },
+		middleware.LogIngestAuth(logCfg),
+		middleware.LogIngestRateLimit(middleware.NewLogIngestRateLimiter(1)),
+		middleware.RequestBodyLimit(logCfg.RequestBodyLimitBytes()),
+		nil,
+	)
+
+	path := "/api/v1/integrations/log-files/ingest"
+	count := 0
+	for _, route := range router.Routes() {
+		if route.Method == http.MethodPost && route.Path == path {
+			count++
+		}
+	}
+	require.Equal(t, 1, count)
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "error.log")
+	require.NoError(t, err)
+	_, err = part.Write([]byte("raw\ncontent"))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body.Bytes()))
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+	require.JSONEq(t, `{"code":401,"message":"INVALID_ACCESS_TOKEN"}`, recorder.Body.String())
+
+	request = httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body.Bytes()))
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	got, err := os.ReadFile(filepath.Join(logCfg.Dir, logCfg.ActiveFile))
+	require.NoError(t, err)
+	require.Equal(t, []byte("raw\ncontent"), got)
+
+	request = httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body.Bytes()))
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusTooManyRequests, recorder.Code)
+	require.NotEmpty(t, recorder.Header().Get("Retry-After"))
+}
+
+func TestIntegrationRoutesTokenQuotaAlertClaimUsesSeparateConsumerToken(t *testing.T) {
+	const consumerToken = "consumer_0123456789abcdef0123456789abcdef"
+	alertCfg := config.TokenQuotaAlertConfig{
+		Enabled: true, ConsumerToken: consumerToken, MaxClaimLimit: 100,
+		DefaultClaimedTTLSeconds: 1800,
+	}
+	quotaHandler := handler.NewTokenQuotaAlertHandlerWithClaimer(
+		integrationQuotaAlertClaimerStub{}, alertCfg.MaxClaimLimit,
+		time.Duration(alertCfg.DefaultClaimedTTLSeconds)*time.Second,
+	)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	v1 := router.Group("/api/v1")
+	RegisterIntegrationRoutes(
+		v1, nil, nil, nil, nil, quotaHandler,
+		func(c *gin.Context) { c.AbortWithStatus(http.StatusUnauthorized) },
+		func(c *gin.Context) { c.Next() },
+		nil, nil, nil,
+		middleware.TokenQuotaAlertAuth(alertCfg),
+	)
+
+	path := "/api/v1/integrations/token-quota-alerts/claim"
+	for _, route := range router.Routes() {
+		if strings.Contains(route.Path, "/token-quota-alerts/") && route.Path != path {
+			t.Fatalf("unexpected ACK/NACK-style route registered: %s %s", route.Method, route.Path)
+		}
+	}
+	require.Equal(t, http.StatusUnauthorized, performIntegrationRequest(router, path, "", `{}`).Code)
+	require.Equal(t, http.StatusUnauthorized, performIntegrationRequest(router, path, "Bearer wrong", `{}`).Code)
+	authorized := performIntegrationRequest(router, path, "Bearer "+consumerToken, `{"limit":10}`)
+	require.Equal(t, http.StatusOK, authorized.Code, authorized.Body.String())
+	require.Contains(t, authorized.Body.String(), `"alert_id":1`)
+	require.Contains(t, authorized.Body.String(), `"remaining_percent":15`)
+
+	disabled := config.TokenQuotaAlertConfig{Enabled: false, ConsumerToken: consumerToken}
+	router = gin.New()
+	v1 = router.Group("/api/v1")
+	RegisterIntegrationRoutes(
+		v1, nil, nil, nil, nil, quotaHandler,
+		func(c *gin.Context) { c.Next() }, func(c *gin.Context) { c.Next() },
+		nil, nil, nil, middleware.TokenQuotaAlertAuth(disabled),
+	)
+	require.Equal(t, http.StatusNotFound, performIntegrationRequest(router, path, "Bearer "+consumerToken, `{}`).Code)
 }
 
 func performIntegrationRequest(router http.Handler, path, token, body string) *httptest.ResponseRecorder {

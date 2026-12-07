@@ -1,0 +1,33 @@
+-- MySQL manual migration for durable token quota alerts.
+-- Use this file instead of auto-migration 161 when the runtime user has no DDL permission.
+CREATE TABLE IF NOT EXISTS token_quota_alerts (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  event_id CHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  user_id BIGINT NOT NULL,
+  rule_id BIGINT NOT NULL,
+  rule_name VARCHAR(255) NOT NULL DEFAULT '',
+  projection_id BIGINT NOT NULL,
+  metric_code VARCHAR(64) NOT NULL,
+  rule_mode VARCHAR(16) NOT NULL,
+  period_type CHAR(1) NOT NULL,
+  period_start DATETIME(3) NOT NULL,
+  period_end DATETIME(3) NOT NULL,
+  quota_limit BIGINT NOT NULL,
+  quota_used BIGINT NOT NULL,
+  quota_remaining BIGINT NOT NULL,
+  remaining_percent DECIMAL(7,4) NOT NULL,
+  threshold_percent DECIMAL(7,4) NOT NULL,
+  dimension_json LONGTEXT NULL,
+  alert_status VARCHAR(16) NOT NULL,
+  active_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
+  claimed_at DATETIME(3) NULL,
+  expires_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL,
+  resolved_at DATETIME(3) NULL,
+  expired_at DATETIME(3) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_token_quota_alert_event (event_id),
+  UNIQUE KEY uk_token_quota_alert_active (active_key),
+  KEY idx_token_quota_alert_claim (alert_status, created_at),
+  KEY idx_token_quota_alert_user_period (user_id, period_type, period_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

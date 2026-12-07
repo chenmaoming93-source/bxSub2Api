@@ -81,6 +81,8 @@ type QuotaDecision struct {
 	Limit    int64
 	Exceeded bool
 	Enforced bool
+	Rule     QuotaRule
+	Period   Period
 }
 
 type QuotaChecker struct {
@@ -208,6 +210,7 @@ func (c *QuotaChecker) Check(ctx context.Context, at time.Time, available map[Di
 		decisions = append(decisions, QuotaDecision{
 			RuleID: rule.ID, Used: used, Limit: rule.LimitValue, Exceeded: exceeded,
 			Enforced: exceeded && rule.Mode == QuotaModeEnforce,
+			Rule:     rule, Period: period,
 		})
 	}
 	return decisions

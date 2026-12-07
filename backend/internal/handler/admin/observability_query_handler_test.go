@@ -62,6 +62,32 @@ func (zeroConcurrencyHeatmapStub) QueryHistory(_ context.Context, filter service
 	}, nil
 }
 
+type aggregatedConcurrencyHeatmapStub struct{}
+
+func (aggregatedConcurrencyHeatmapStub) QueryHistory(_ context.Context, filter service.ConcurrencyHistoryFilter) (service.ConcurrencyHistoryResult, error) {
+	bucket := filter.End.Add(-time.Second).UTC().Truncate(5 * time.Minute)
+	return service.ConcurrencyHistoryResult{
+		Available: true, QualityStatus: "healthy",
+		Rows: []service.ConcurrencyHistoryRow{
+			{
+				BucketStart: bucket, SampleKind: service.ConcurrencySampleKindRoute,
+				AccountID: 101, GroupID: 7, RouteAlias: "coding", DimensionName: "coding-group",
+				PeakRatioActual: 6, PeakRatioLimit: 10, PeakRatioSampleAt: bucket.Add(20 * time.Second),
+			},
+			{
+				BucketStart: bucket, SampleKind: service.ConcurrencySampleKindRoute,
+				AccountID: 102, GroupID: 7, RouteAlias: "coding", DimensionName: "coding-group",
+				PeakRatioActual: 9, PeakRatioLimit: 15, PeakRatioSampleAt: bucket.Add(20 * time.Second),
+			},
+			{
+				BucketStart: bucket, SampleKind: service.ConcurrencySampleKindRoute,
+				AccountID: 102, GroupID: 7, RouteAlias: "coding-backup", DimensionName: "coding-group",
+				PeakRatioActual: 0, PeakRatioLimit: 15, PeakRatioSampleAt: bucket.Add(40 * time.Second),
+			},
+		},
+	}, nil
+}
+
 func (s *queryRollupLoaderStub) LoadSnapshotRollup(_ context.Context, _, _ time.Time, _ observability.Bucket, filter observability.Filter) (service.ObservabilitySnapshotRollup, error) {
 	s.rollupCalls++
 	return service.ObservabilitySnapshotRollup{
@@ -253,6 +279,33 @@ func TestObservabilitySampledConcurrencyHeatmapShowsRealZeroSamples(t *testing.T
 		}
 	}
 	require.True(t, found)
+}
+
+func TestObservabilitySampledConcurrencyHeatmapAggregatesSelectedDimension(t *testing.T) {
+	loader := &queryRollupLoaderStub{now: time.Now().UTC()}
+	query := service.NewObservabilityQueryService(loader, aggregatedConcurrencyHeatmapStub{})
+
+	for _, groupBy := range []string{"group_id", "route_alias"} {
+		response, err := query.Heatmap(context.Background(), service.ObservabilityQueryRequest{
+			Window: observability.Window1h, Bucket: observability.Bucket5m,
+			GroupBy: groupBy, ValueKind: "sampled_concurrency",
+		})
+		require.NoError(t, err)
+		require.True(t, response.Available)
+
+		found := false
+		for _, cell := range response.Cells {
+			if !cell.Available {
+				continue
+			}
+			require.Equal(t, 15, cell.ActualConcurrency)
+			require.Equal(t, 25, cell.ConcurrencyLimit)
+			require.InDelta(t, 0.6, cell.Value, 0.0001)
+			found = true
+			break
+		}
+		require.True(t, found)
+	}
 }
 
 func TestObservabilityQueryHandlerValidatesGroupByAndValueKind(t *testing.T) {

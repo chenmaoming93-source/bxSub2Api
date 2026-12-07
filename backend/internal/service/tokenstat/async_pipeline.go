@@ -3,6 +3,7 @@ package tokenstat
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,6 +36,10 @@ type AccountingWriter interface {
 	Add(ctx context.Context, operations []AccountingOperation) error
 }
 
+// UsageObserver is called after an event is successfully written to accounting storage.
+// Implementations must be non-blocking.
+type UsageObserver func(UsageEvent)
+
 type ActiveProjectionSource interface {
 	ActiveProjections() []ProjectionDefinition
 }
@@ -48,20 +53,31 @@ type AsyncPipelineStats struct {
 }
 
 type AsyncPipeline struct {
-	queue     chan UsageEvent
-	writer    AccountingWriter
-	source    ActiveProjectionSource
-	location  *time.Location
-	timeout   time.Duration
-	retries   int
-	workers   sync.WaitGroup
-	stop      chan struct{}
-	stopOnce  sync.Once
-	enqueued  atomic.Uint64
-	dropped   atomic.Uint64
-	invalid   atomic.Uint64
-	failures  atomic.Uint64
-	processed atomic.Uint64
+	queue      chan UsageEvent
+	writer     AccountingWriter
+	source     ActiveProjectionSource
+	location   *time.Location
+	timeout    time.Duration
+	retries    int
+	workers    sync.WaitGroup
+	stop       chan struct{}
+	stopOnce   sync.Once
+	observerMu sync.RWMutex
+	observer   UsageObserver
+	enqueued   atomic.Uint64
+	dropped    atomic.Uint64
+	invalid    atomic.Uint64
+	failures   atomic.Uint64
+	processed  atomic.Uint64
+}
+
+func (p *AsyncPipeline) SetUsageObserver(observer UsageObserver) {
+	if p == nil {
+		return
+	}
+	p.observerMu.Lock()
+	p.observer = observer
+	p.observerMu.Unlock()
 }
 
 func NewAsyncPipeline(capacity, workers int, timeout time.Duration, retries int, timezone string, source ActiveProjectionSource, writer AccountingWriter) (*AsyncPipeline, error) {
@@ -165,11 +181,27 @@ func (p *AsyncPipeline) process(event UsageEvent) {
 		cancel()
 		if err == nil {
 			p.processed.Add(1)
+			p.notifyUsage(event)
 			return
 		}
 	}
 	p.failures.Add(1)
 	observability.redisWriteFailure.Add(1)
+}
+
+func (p *AsyncPipeline) notifyUsage(event UsageEvent) {
+	p.observerMu.RLock()
+	observer := p.observer
+	p.observerMu.RUnlock()
+	if observer == nil {
+		return
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("tokenstat usage observer panicked", "panic", recovered)
+		}
+	}()
+	observer(event)
 }
 
 func (p *AsyncPipeline) operations(event UsageEvent) ([]AccountingOperation, error) {

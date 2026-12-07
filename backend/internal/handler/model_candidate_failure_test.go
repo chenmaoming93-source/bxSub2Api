@@ -13,7 +13,7 @@ import (
 func TestModelCandidatesExhaustedDetailsIncludesEveryReason(t *testing.T) {
 	status, message := modelCandidatesExhaustedDetails([]service.ModelCandidateFailure{
 		{AccountID: 1, AccountName: "primary", Model: "model-a", Reason: "upstream_error", Message: "upstream overloaded"},
-		{AccountID: 2, AccountName: "fallback", Model: "model-b", Reason: "token_quota", Message: "Token quota exceeded"},
+		{AccountID: 2, AccountName: "fallback", Model: "model-b", Reason: "token_quota", Message: service.ModelCandidateTokenQuotaMessage},
 	})
 	require.Equal(t, http.StatusBadGateway, status)
 	require.Contains(t, message, "primary(1)")
@@ -21,6 +21,7 @@ func TestModelCandidatesExhaustedDetailsIncludesEveryReason(t *testing.T) {
 	require.Contains(t, message, "upstream overloaded")
 	require.Contains(t, message, "fallback(2)")
 	require.Contains(t, message, "token_quota")
+	require.Contains(t, message, service.ModelCandidateTokenQuotaMessage)
 }
 
 func TestEveryModelRoutingHandlerAggregatesCandidateFailures(t *testing.T) {
@@ -50,7 +51,7 @@ func TestEveryModelRoutingHandlerAggregatesCandidateFailures(t *testing.T) {
 
 func TestModelCandidatesExhaustedDetailsUses429WhenAllQuotaLimited(t *testing.T) {
 	status, _ := modelCandidatesExhaustedDetails([]service.ModelCandidateFailure{
-		{AccountID: 1, Model: "model-a", Reason: "token_quota", Message: "Token quota exceeded"},
+		{AccountID: 1, Model: "model-a", Reason: "token_quota", Message: service.ModelCandidateTokenQuotaMessage},
 	})
 	require.Equal(t, http.StatusTooManyRequests, status)
 }
@@ -70,7 +71,7 @@ func TestFailoverStateCombinesUpstreamAndSelectionFailures(t *testing.T) {
 		ResponseBody: []byte(`{"error":{"message":"capacity exhausted"}}`),
 	})
 	state.AddSelectionFailures([]service.ModelCandidateFailure{{
-		AccountID: 2, AccountName: "fallback", Model: "model-b", Reason: "token_quota", Message: "Token quota exceeded",
+		AccountID: 2, AccountName: "fallback", Model: "model-b", Reason: "token_quota", Message: service.ModelCandidateTokenQuotaMessage,
 	}})
 	require.Len(t, state.CandidateFailures, 2)
 	require.Equal(t, "HTTP 503: capacity exhausted", state.CandidateFailures[0].Message)

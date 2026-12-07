@@ -765,6 +765,8 @@ var ProviderSet = wire.NewSet(
 	NewAntigravityQuotaFetcher,
 	NewUserAttributeService,
 	NewUsageCache,
+	NewLogIngestService,
+	NewQuotaAlertRuntime,
 	NewTotpService,
 	NewErrorPassthroughService,
 	NewTLSFingerprintProfileService,

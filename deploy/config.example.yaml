@@ -974,3 +974,36 @@ update:
   #   - With authentication: "http://user:pass@proxy.example.com:8080"
   # Leave empty for direct connection (recommended for overseas servers)
   # 留空表示直连（适用于海外服务器�?  proxy_url: ""
+
+# =============================================================================
+# Trusted Log File Ingest
+# =============================================================================
+# Disabled by default. Set access_token via LOG_INGEST_ACCESS_TOKEN.
+# Uploaded bytes are appended unchanged to /var/log/iba/aiwork/info.log.
+log_ingest:
+  enabled: false
+  access_token: ""
+  dir: "/var/log/iba/aiwork"
+  active_file: "info.log"
+  backup_file: "info.log.1"
+  max_file_bytes: 104857600
+  max_upload_bytes: 104857600
+  min_free_bytes: 1073741824
+  requests_per_minute: 120
+
+# =============================================================================
+# User Token Quota Remaining Alert
+# =============================================================================
+# Stores low token quota alerts for an external consumer to claim.
+token_quota_alert:
+  enabled: false
+  remaining_percent_threshold: 20
+  queue_size: 256
+  worker_count: 1
+  dedupe_ttl_seconds: 1800
+  include_observe_rules: false
+  # Empty means reuse external_api_key_provisioning.access_token.
+  consumer_token: ""
+  max_claim_limit: 100
+  default_claimed_ttl_seconds: 1800
+  retention_days: 90

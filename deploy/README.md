@@ -156,6 +156,86 @@ SELECT
 - Docker 场景下需把宿主机 Socket 挂载到容器内同路径
 - 详细步骤见：`deploy/DATAMANAGEMENTD_CN.md`
 
+### Trusted log file ingest
+
+External integration contract: [`../LOG_INGEST_API.md`](../LOG_INGEST_API.md).
+
+The optional `log_ingest` integration accepts one multipart file and appends its bytes unchanged to:
+
+```text
+/var/log/iba/aiwork/info.log
+```
+
+It keeps exactly one previous file at `/var/log/iba/aiwork/info.log.1`. Before an append that would exceed 100 MiB, it removes the previous backup, renames `info.log` to `info.log.1`, and creates a new `info.log`.
+
+Enable the configuration and inject the token through the environment:
+
+```bash
+export LOG_INGEST_ENABLED=true
+export LOG_INGEST_ACCESS_TOKEN="$(openssl rand -hex 32)"
+```
+
+For Docker deployments, persist and mount `/var/log/iba/aiwork`, for example:
+
+```yaml
+volumes:
+  - ./log-ingest:/var/log/iba/aiwork
+```
+
+The directory should be writable by the Sub2API process and readable by the LogEasy collector:
+
+```bash
+sudo install -d -m 0750 -o sub2api -g logeasy /var/log/iba/aiwork
+```
+
+Upload a file:
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer ${LOG_INGEST_ACCESS_TOKEN}" \
+  -F "file=@/tmp/error.log" \
+  http://127.0.0.1:8080/api/v1/integrations/log-files/ingest
+```
+
+Operational constraints:
+
+- Only one Sub2API instance may write this local directory.
+- The endpoint writes no IP, user, time, filename, or batch metadata into the log file.
+- A client may retry after losing the response, so duplicate lines are possible.
+- If disk space is below `log_ingest.min_free_bytes`, the endpoint returns HTTP 507 and the client must retain its local file.
+
+### User token quota remaining alerts
+
+The optional `token_quota_alert` integration writes an alert record when a matching user token quota has no more than the configured percentage remaining. An external notification service claims the records through an integration API.
+
+Configuration lives under `token_quota_alert` in `config.example.yaml`.
+
+```yaml
+token_quota_alert:
+  enabled: true
+  remaining_percent_threshold: 20
+  queue_size: 256
+  worker_count: 1
+  dedupe_ttl_seconds: 1800
+  include_observe_rules: false
+  consumer_token: ""
+  max_claim_limit: 100
+  default_claimed_ttl_seconds: 1800
+  retention_days: 90
+```
+
+Consumer semantics:
+
+- External consumers call `POST /api/v1/integrations/token-quota-alerts/claim`.
+- When `consumer_token` is empty, the alert endpoint reuses `external_api_key_provisioning.access_token`.
+- A successfully claimed record is not returned again.
+- Claimed records become `EXPIRED` after the configured TTL, allowing a new alert for the same rule.
+- Only one `PENDING/CLAIMED` alert is kept per rule and period.
+- A successful quota reset resolves the active alert, allowing the next threshold crossing to create a new record.
+
+Full design: [`../TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md`](../TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md).
+Consumer API: [`../TOKEN_QUOTA_ALERT_CONSUMER_API.md`](../TOKEN_QUOTA_ALERT_CONSUMER_API.md).
+
 ### Commands
 
 For **local directory version** (docker-compose.local.yml):
