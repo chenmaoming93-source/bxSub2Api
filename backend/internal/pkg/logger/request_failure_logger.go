@@ -2,7 +2,6 @@ package logger
 
 import (
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -43,7 +42,10 @@ func requestFailureLogPath(mainLogPath string) string {
 
 func configureRequestFailureLogger(options InitOptions) error {
 	path := requestFailureLogPath(options.Output.FilePath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := ensureLogDirectory(filepath.Dir(path), options.Output.DirectoryMode); err != nil {
+		return err
+	}
+	if err := ensureLogFile(path, options.Output.FileMode); err != nil {
 		return err
 	}
 

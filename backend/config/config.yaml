@@ -38,6 +38,13 @@ redis:
   db: 0
   enable_tls: false
 
+log:
+  output:
+    # 目录仅允许所有者和同组进入；日志文件仅允许所有者和同组读取。
+    # 只读用户需加入应用运行组。确有需要时可改为 0755/0644。
+    directory_mode: "0750"
+    file_mode: "0640"
+
 # RBAC authorization. Change mode to shadow for an immediate authorization rollback;
 # RBAC data remains intact and shadow denials are audited without blocking requests.
 rbac:

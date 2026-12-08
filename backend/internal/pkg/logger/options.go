@@ -1,6 +1,8 @@
 package logger
 
 import (
+	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -9,6 +11,9 @@ const (
 	// DefaultLogPath 为默认日志文件路径。
 	DefaultLogPath     = "/var/log/iba/sub2api/info.log"
 	defaultLogFilename = "info.log"
+
+	DefaultLogDirectoryMode os.FileMode = 0o750
+	DefaultLogFileMode      os.FileMode = 0o640
 )
 
 type InitOptions struct {
@@ -24,9 +29,11 @@ type InitOptions struct {
 }
 
 type OutputOptions struct {
-	ToStdout bool
-	ToFile   bool
-	FilePath string
+	ToStdout      bool
+	ToFile        bool
+	FilePath      string
+	DirectoryMode os.FileMode
+	FileMode      os.FileMode
 }
 
 type RotationOptions struct {
@@ -69,6 +76,12 @@ func (o InitOptions) normalized() InitOptions {
 		out.Output.ToStdout = true
 	}
 	out.Output.FilePath = resolveLogFilePath(out.Output.FilePath)
+	if out.Output.DirectoryMode == 0 {
+		out.Output.DirectoryMode = DefaultLogDirectoryMode
+	}
+	if out.Output.FileMode == 0 {
+		out.Output.FileMode = DefaultLogFileMode
+	}
 	if out.Rotation.MaxSizeMB <= 0 {
 		out.Rotation.MaxSizeMB = 100
 	}
@@ -97,6 +110,16 @@ func resolveLogFilePath(explicit string) string {
 	return DefaultLogPath
 }
 
+func parseLogFileMode(raw string, fallback os.FileMode) os.FileMode {
+	raw = strings.TrimSpace(raw)
+	raw = strings.TrimPrefix(strings.TrimPrefix(raw, "0o"), "0O")
+	value, err := strconv.ParseUint(raw, 8, 32)
+	if err != nil || value == 0 || value > 0o7777 {
+		return fallback
+	}
+	return os.FileMode(value)
+}
+
 func bootstrapOptions() InitOptions {
 	return InitOptions{
 		Level:       "info",
@@ -104,8 +127,10 @@ func bootstrapOptions() InitOptions {
 		ServiceName: "sub2api",
 		Environment: "bootstrap",
 		Output: OutputOptions{
-			ToStdout: true,
-			ToFile:   false,
+			ToStdout:      true,
+			ToFile:        false,
+			DirectoryMode: DefaultLogDirectoryMode,
+			FileMode:      DefaultLogFileMode,
 		},
 		Rotation: RotationOptions{
 			MaxSizeMB:  100,

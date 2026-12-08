@@ -56,6 +56,12 @@ func TestNormalizedOptions_InvalidFallback(t *testing.T) {
 	if out.Output.FilePath != DefaultLogPath {
 		t.Fatalf("normalized file path = %q", out.Output.FilePath)
 	}
+	if out.Output.DirectoryMode != DefaultLogDirectoryMode {
+		t.Fatalf("normalized directory mode = %#o", out.Output.DirectoryMode)
+	}
+	if out.Output.FileMode != DefaultLogFileMode {
+		t.Fatalf("normalized file mode = %#o", out.Output.FileMode)
+	}
 	if out.Rotation.MaxSizeMB != 100 {
 		t.Fatalf("normalized max_size_mb = %d", out.Rotation.MaxSizeMB)
 	}
@@ -67,6 +73,25 @@ func TestNormalizedOptions_InvalidFallback(t *testing.T) {
 	}
 	if out.Sampling.Initial != 100 || out.Sampling.Thereafter != 100 {
 		t.Fatalf("normalized sampling defaults invalid: %+v", out.Sampling)
+	}
+}
+
+func TestParseLogFileMode(t *testing.T) {
+	tests := []struct {
+		raw      string
+		fallback os.FileMode
+		want     os.FileMode
+	}{
+		{raw: "0750", fallback: 0o700, want: 0o750},
+		{raw: "0o640", fallback: 0o600, want: 0o640},
+		{raw: "2750", fallback: 0o700, want: 0o2750},
+		{raw: "not-a-mode", fallback: 0o700, want: 0o700},
+		{raw: "9999", fallback: 0o600, want: 0o600},
+	}
+	for _, test := range tests {
+		if got := parseLogFileMode(test.raw, test.fallback); got != test.want {
+			t.Fatalf("parseLogFileMode(%q) = %#o, want %#o", test.raw, got, test.want)
+		}
 	}
 }
 

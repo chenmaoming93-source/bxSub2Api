@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,71 @@ func TestInit_DualOutput(t *testing.T) {
 	fileText := string(fileBytes)
 	if !strings.Contains(fileText, "dual-output-info") || !strings.Contains(fileText, "dual-output-warn") {
 		t.Fatalf("file missing logs: %s", fileText)
+	}
+}
+
+func TestInit_AppliesLeastPrivilegeLogPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits are not available on Windows")
+	}
+	tmpDir, err := os.MkdirTemp("", "logger-permissions-*")
+	if err != nil {
+		t.Fatalf("create temp dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmpDir) })
+	logPath := filepath.Join(tmpDir, "logs", "sub2api.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		t.Fatalf("create log directory: %v", err)
+	}
+	rotatedPath := filepath.Join(filepath.Dir(logPath), "sub2api-2026-01-01T00-00-00.000.log")
+	if err := os.WriteFile(rotatedPath, []byte("old\n"), 0o600); err != nil {
+		t.Fatalf("create rotated log: %v", err)
+	}
+
+	if err := Init(InitOptions{
+		Level:       "info",
+		Format:      "json",
+		ServiceName: "sub2api",
+		Environment: "test",
+		Output: OutputOptions{
+			ToStdout:      true,
+			ToFile:        true,
+			FilePath:      logPath,
+			DirectoryMode: 0o750,
+			FileMode:      0o640,
+		},
+		Rotation: RotationOptions{MaxSizeMB: 10, MaxBackups: 1, MaxAgeDays: 1},
+	}); err != nil {
+		t.Fatalf("Init() error: %v", err)
+	}
+
+	dirInfo, err := os.Stat(filepath.Dir(logPath))
+	if err != nil {
+		t.Fatalf("stat log directory: %v", err)
+	}
+	if got := dirInfo.Mode().Perm(); got != 0o750 {
+		t.Fatalf("log directory mode = %#o, want 0750", got)
+	}
+	fileInfo, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatalf("stat log file: %v", err)
+	}
+	if got := fileInfo.Mode().Perm(); got != 0o640 {
+		t.Fatalf("log file mode = %#o, want 0640", got)
+	}
+	requestFailureInfo, err := os.Stat(filepath.Join(tmpDir, "logs", RequestFailureLogFilename))
+	if err != nil {
+		t.Fatalf("stat request failure log: %v", err)
+	}
+	if got := requestFailureInfo.Mode().Perm(); got != 0o640 {
+		t.Fatalf("request failure log mode = %#o, want 0640", got)
+	}
+	rotatedInfo, err := os.Stat(rotatedPath)
+	if err != nil {
+		t.Fatalf("stat rotated log: %v", err)
+	}
+	if got := rotatedInfo.Mode().Perm(); got != 0o640 {
+		t.Fatalf("rotated log mode = %#o, want 0640", got)
 	}
 }
 

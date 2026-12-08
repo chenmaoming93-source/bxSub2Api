@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -221,9 +222,11 @@ type LogConfig struct {
 }
 
 type LogOutputConfig struct {
-	ToStdout bool   `mapstructure:"to_stdout"`
-	ToFile   bool   `mapstructure:"to_file"`
-	FilePath string `mapstructure:"file_path"`
+	ToStdout      bool   `mapstructure:"to_stdout"`
+	ToFile        bool   `mapstructure:"to_file"`
+	FilePath      string `mapstructure:"file_path"`
+	DirectoryMode string `mapstructure:"directory_mode"`
+	FileMode      string `mapstructure:"file_mode"`
 }
 
 type LogRotationConfig struct {
@@ -1712,6 +1715,8 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	cfg.Log.Environment = strings.TrimSpace(cfg.Log.Environment)
 	cfg.Log.StacktraceLevel = strings.ToLower(strings.TrimSpace(cfg.Log.StacktraceLevel))
 	cfg.Log.Output.FilePath = strings.TrimSpace(cfg.Log.Output.FilePath)
+	cfg.Log.Output.DirectoryMode = strings.TrimSpace(cfg.Log.Output.DirectoryMode)
+	cfg.Log.Output.FileMode = strings.TrimSpace(cfg.Log.Output.FileMode)
 	cfg.Gateway.ForcedCodexInstructionsTemplateFile = strings.TrimSpace(cfg.Gateway.ForcedCodexInstructionsTemplateFile)
 	if cfg.Gateway.ForcedCodexInstructionsTemplateFile != "" {
 		content, err := os.ReadFile(cfg.Gateway.ForcedCodexInstructionsTemplateFile)
@@ -1857,6 +1862,8 @@ func setDefaults() {
 	viper.SetDefault("log.output.to_stdout", true)
 	viper.SetDefault("log.output.to_file", true)
 	viper.SetDefault("log.output.file_path", "")
+	viper.SetDefault("log.output.directory_mode", "0750")
+	viper.SetDefault("log.output.file_mode", "0640")
 	viper.SetDefault("log.rotation.max_size_mb", 100)
 	viper.SetDefault("log.rotation.max_backups", 10)
 	viper.SetDefault("log.rotation.max_age_days", 7)
@@ -2391,6 +2398,12 @@ func (c *Config) Validate() error {
 	}
 	if !c.Log.Output.ToStdout && !c.Log.Output.ToFile {
 		return fmt.Errorf("log.output.to_stdout and log.output.to_file cannot both be false")
+	}
+	if err := validateLogFileMode("log.output.directory_mode", c.Log.Output.DirectoryMode); err != nil {
+		return err
+	}
+	if err := validateLogFileMode("log.output.file_mode", c.Log.Output.FileMode); err != nil {
+		return err
 	}
 	if c.Log.Rotation.MaxSizeMB <= 0 {
 		return fmt.Errorf("log.rotation.max_size_mb must be positive")
@@ -3203,6 +3216,19 @@ func (c *Config) Validate() error {
 	}
 	if err := ValidateDingTalkConfig(c.DingTalk); err != nil {
 		return fmt.Errorf("dingtalk_connect: %w", err)
+	}
+	return nil
+}
+
+func validateLogFileMode(name, raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	raw = strings.TrimPrefix(strings.TrimPrefix(raw, "0o"), "0O")
+	value, err := strconv.ParseUint(raw, 8, 32)
+	if err != nil || value == 0 || value > 0o7777 {
+		return fmt.Errorf("%s must be an octal Unix mode between 0001 and 7777", name)
 	}
 	return nil
 }

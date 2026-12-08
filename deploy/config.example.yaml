@@ -442,6 +442,10 @@ log:
     # - 设置 DATA_DIR：{{DATA_DIR}}/logs/sub2api.log
     # - 否则�?app/data/logs/sub2api.log
     file_path: ""
+    # Unix permission modes. Read-only operators must be in the process group.
+    # 0750 lets the group enter/list the directory; 0640 lets the group read files.
+    directory_mode: "0750"
+    file_mode: "0640"
   rotation:
     # Max file size before rotation (MB)
     # 单文件滚动阈值（MB�?    max_size_mb: 100

@@ -654,6 +654,8 @@ setup_directories() {
     mkdir -p "$INSTALL_DIR"
     mkdir -p "$INSTALL_DIR/data"
     mkdir -p "$CONFIG_DIR"
+    install -d -m 0755 /var/log/iba
+    install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" /var/log/iba/sub2api
 
     # Set ownership
     chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"

@@ -38,6 +38,11 @@ redis:
   db: 0
   enable_tls: false
 
+log:
+  output:
+    directory_mode: "0750"
+    file_mode: "0640"
+
 # RBAC authorization. Change mode to shadow for an immediate authorization rollback;
 # RBAC data remains intact and shadow denials are audited without blocking requests.
 rbac:

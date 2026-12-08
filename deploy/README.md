@@ -188,6 +188,20 @@ The directory should be writable by the Sub2API process and readable by the LogE
 sudo install -d -m 0750 -o sub2api -g logeasy /var/log/iba/aiwork
 ```
 
+The application's own rotating logs default to a `0750` directory and `0640`
+files. Add read-only operators to the application process group, for example:
+
+```bash
+sudo usermod -aG sub2api readonly-user
+sudo chgrp -R sub2api /var/log/iba/sub2api
+sudo chmod 0750 /var/log/iba/sub2api
+sudo find /var/log/iba/sub2api -type f -exec chmod 0640 {} +
+```
+
+The process group can then read logs without receiving write permission.
+Override `log.output.directory_mode` or `log.output.file_mode` only when the
+deployment has a different access-control model.
+
 Upload a file:
 
 ```bash

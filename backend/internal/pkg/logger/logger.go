@@ -332,7 +332,10 @@ func buildFileCore(enc zapcore.Encoder, atomic zap.AtomicLevel, options InitOpti
 	}
 
 	dir := filepath.Dir(filePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := ensureLogDirectory(dir, options.Output.DirectoryMode); err != nil {
+		return nil, filePath, err
+	}
+	if err := ensureLogFile(filePath, options.Output.FileMode); err != nil {
 		return nil, filePath, err
 	}
 	lj := &lumberjack.Logger{
@@ -344,6 +347,50 @@ func buildFileCore(enc zapcore.Encoder, atomic zap.AtomicLevel, options InitOpti
 		LocalTime:  options.Rotation.LocalTime,
 	}
 	return zapcore.NewCore(enc, zapcore.AddSync(lj), atomic), filePath, nil
+}
+
+func ensureLogDirectory(path string, mode os.FileMode) error {
+	if err := os.MkdirAll(path, mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
+}
+
+func ensureLogFile(path string, mode os.FileMode) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		return err
+	}
+	normalizeRotatedLogModes(filepath.Dir(path), filepath.Base(path), mode)
+	return nil
+}
+
+// normalizeRotatedLogModes keeps existing lumberjack backups readable with the
+// same group policy as the active file. Best effort: the active file has
+// already been secured successfully.
+func normalizeRotatedLogModes(dir, activeName string, mode os.FileMode) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	ext := filepath.Ext(activeName)
+	prefix := strings.TrimSuffix(activeName, ext) + "-"
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name != activeName && (!strings.HasPrefix(name, prefix) || (!strings.HasSuffix(name, ext) && !strings.HasSuffix(name, ext+".gz"))) {
+			continue
+		}
+		_ = os.Chmod(filepath.Join(dir, name), mode)
+	}
 }
 
 type sinkCore struct {

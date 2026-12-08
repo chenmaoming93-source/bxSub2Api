@@ -11,9 +11,11 @@ func OptionsFromConfig(cfg config.LogConfig) InitOptions {
 		Caller:          cfg.Caller,
 		StacktraceLevel: cfg.StacktraceLevel,
 		Output: OutputOptions{
-			ToStdout: cfg.Output.ToStdout,
-			ToFile:   cfg.Output.ToFile,
-			FilePath: cfg.Output.FilePath,
+			ToStdout:      cfg.Output.ToStdout,
+			ToFile:        cfg.Output.ToFile,
+			FilePath:      cfg.Output.FilePath,
+			DirectoryMode: parseLogFileMode(cfg.Output.DirectoryMode, DefaultLogDirectoryMode),
+			FileMode:      parseLogFileMode(cfg.Output.FileMode, DefaultLogFileMode),
 		},
 		Rotation: RotationOptions{
 			MaxSizeMB:  cfg.Rotation.MaxSizeMB,
