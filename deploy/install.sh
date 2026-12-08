@@ -693,7 +693,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/opt/sub2api
+ReadWritePaths=/opt/sub2api /var/log/iba/sub2api
 
 # Environment - Server configuration
 Environment=GIN_MODE=release

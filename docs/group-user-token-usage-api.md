@@ -31,9 +31,9 @@ Content-Type: application/json
 
 ## Semantics
 
-- 数据源为 `usage_logs`，只统计目标 `group_id`、指定时间范围且 `actual_cost > 0` 的有效用量记录。
-- 默认返回范围内在该分组产生过有效用量的用户，不对当前分组成员补零。
-- `request_count` 为有效用量记录数。
+- 数据源为 `usage_logs`，统计目标 `group_id` 和指定时间范围内的全部用量记录，不按 `actual_cost` 过滤。
+- 默认返回范围内在该分组产生过用量记录的用户，不对当前分组成员补零。
+- `request_count` 为用量记录数；零 Token 记录也计入请求次数。
 - `total_tokens = input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens`。
 - 用户按 `total_tokens DESC, user_id ASC` 排序。
 - 数据完整性受 `usage_logs` 保留周期限制。

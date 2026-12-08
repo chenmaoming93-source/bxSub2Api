@@ -21,14 +21,14 @@ func TestExternalGroupUserUsageRepositoryAggregatesAndPaginates(t *testing.T) {
 	first := start.Add(8 * time.Hour)
 	last := end.Add(-time.Hour)
 
-	mock.ExpectQuery(`(?s)SELECT\s+COUNT\(DISTINCT ul\.user_id\),.*AND ul\.actual_cost > 0`).
+	mock.ExpectQuery(`(?s)SELECT\s+COUNT\(DISTINCT ul\.user_id\),.*AND ul\.created_at < \?/\*3\*/`).
 		WithArgs(int64(2), start, end).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"user_count", "request_count", "input_tokens", "output_tokens",
 			"cache_creation_tokens", "cache_read_tokens", "total_tokens",
 		}).AddRow(int64(2), int64(5), int64(120), int64(30), int64(10), int64(20), int64(180)))
 
-	mock.ExpectQuery(`(?s)SELECT\s+ul\.user_id,.*AND ul\.actual_cost > 0.*ORDER BY SUM`).
+	mock.ExpectQuery(`(?s)SELECT\s+ul\.user_id,.*AND ul\.created_at < \?/\*3\*/.*GROUP BY ul\.user_id`).
 		WithArgs(int64(2), start, end, 1, int64(1)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"user_id", "username", "email", "request_count",

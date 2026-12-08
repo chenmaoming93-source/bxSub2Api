@@ -8,7 +8,7 @@
 
 ## Outcome
 
-集成调用方能够提交分组名和可选的起止时间，并通过分页获得该分组内产生过有效用量的全部用户明细、全分组汇总以及请求次数；起止时间同时为空时返回统计时区中的当天数据。
+集成调用方能够提交分组名和可选的起止时间，并通过分页获得该分组内产生过用量记录的全部用户明细、全分组汇总以及请求次数；起止时间同时为空时返回统计时区中的当天数据。
 
 ## Context
 
@@ -16,7 +16,7 @@
 - 外部 Token 用量服务位于 `backend/internal/service/external_token_usage.go`，已有按分组名解析分组的能力。
 - `usage_logs` 保存 `user_id`、`group_id`、请求标识和输入、输出、缓存 Token，并已有 `(group_id, created_at)` 索引。
 - 现有 `GetUserBreakdownStats` 支持按 `group_id` 聚合用户，但没有分组名输入、任意时间戳、默认当天和完整分页契约。
-- `usage_logs.actual_cost > 0` 是项目现有统计查询排除失败占位记录的约定。
+- 本接口按需求统计目标分组和时间范围内的全部 `usage_logs`，不按 `actual_cost` 过滤。
 - 不新增数据库表或字段；查询受 `usage_logs` 保留周期限制。
 
 ## In Scope
@@ -50,7 +50,7 @@
 - [x] 合法请求能按分组名返回汇总、用户分页及全部要求的 Token/请求字段。
 - [x] 起止时间为空时使用当天；仅一端为空、逆序、无效格式或超过 366 天时返回 400。
 - [x] 分组不存在返回 404，数据库不可用返回 503，无数据显示空数组而非错误。
-- [x] 查询只统计目标分组、时间范围内 `actual_cost > 0` 的记录，并正确计算总数和百分比。
+- [x] 查询统计目标分组、时间范围内的全部记录，并正确计算总数和百分比。
 - [x] 服务、仓储、handler 和路由定向测试通过，后端相关包编译通过。
 
 ## Verification Plan
@@ -70,7 +70,7 @@
 |---|---|---|
 | HTTP route and auth | `backend/internal/server/routes/integrations.go`, `integrations_test.go` | PASS: `POST /api/v1/integrations/token-usage/query/group-users` registered once, existing Bearer auth enforced. |
 | Service contract | `cd backend && go test ./internal/service -run 'ExternalGroupUserUsage' -count=1` | PASS: default-day resolution, explicit timezone/range, pagination, percentage, invalid request and dependency failure cases. |
-| Repository SQL | `cd backend && go test ./internal/repository -run 'GroupUserUsage' -count=1` | PASS: summary/user queries bind group and half-open range, enforce `actual_cost > 0`, and apply page offset. |
+| Repository SQL | `cd backend && go test ./internal/repository -run 'GroupUserUsage' -count=1` | PASS: summary/user queries bind group and half-open range without filtering by `actual_cost`, and apply page offset. |
 | HTTP handler | `cd backend && go test ./internal/handler -run 'ExternalGroupUserUsage' -count=1` | PASS: request parsing, optional times, response fields, 400/404/503 mapping. |
 | Route tests | `cd backend && go test ./internal/server/routes -run 'IntegrationRoutes' -count=1` | PASS: route uniqueness, unauthorized rejection and successful authorized response. |
 | Related packages | `cd backend && go test ./internal/service ./internal/repository ./internal/handler ./internal/server/routes -count=1` | PASS: all four packages. |
@@ -80,4 +80,4 @@
 
 ## Execution Notes
 
-Implemented without schema changes. The query uses the existing `usage_logs(group_id, created_at)` index and follows the repository's existing `actual_cost > 0` success filter, so failed zero-cost placeholder usage rows are excluded from both request and Token totals. Default and requested timezones are resolved in the service, while the handler only parses RFC3339 input.
+Implemented without schema changes. The query uses the existing `usage_logs(group_id, created_at)` index and includes all usage-log rows in the requested group and range regardless of `actual_cost`; zero-cost rows contribute to request counts. Default and requested timezones are resolved in the service, while the handler only parses RFC3339 input.

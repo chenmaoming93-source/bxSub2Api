@@ -86,7 +86,7 @@ type ExternalGroupUserUsageReader interface {
 	QueryGroupUserUsage(context.Context, ExternalGroupUserUsageQueryInput) (ExternalGroupUserUsageQueryResult, error)
 }
 
-// QueryGroupUserUsage returns one row per user with effective usage in the
+// QueryGroupUserUsage returns one row per user with usage-log records in the
 // selected group and range. Group membership history is not reconstructed;
 // the immutable usage_logs.group_id attribution is authoritative.
 func (s *ExternalTokenUsageService) QueryGroupUserUsage(ctx context.Context, input ExternalGroupUserUsageInput) (ExternalGroupUserUsageResult, error) {

@@ -40,8 +40,7 @@ SELECT
 FROM usage_logs ul
 WHERE ul.group_id = ?/*1*/
   AND ul.created_at >= ?/*2*/
-  AND ul.created_at < ?/*3*/
-  AND ul.actual_cost > 0`,
+  AND ul.created_at < ?/*3*/`,
 		input.GroupID, input.Start, input.End,
 	).Scan(
 		&summary.UserCount,
@@ -74,7 +73,6 @@ LEFT JOIN users u ON u.id = ul.user_id
 WHERE ul.group_id = ?/*1*/
   AND ul.created_at >= ?/*2*/
   AND ul.created_at < ?/*3*/
-  AND ul.actual_cost > 0
 GROUP BY ul.user_id, u.username, u.email
 ORDER BY SUM(ul.input_tokens + ul.output_tokens + ul.cache_creation_tokens + ul.cache_read_tokens) DESC, ul.user_id ASC
 LIMIT ?/*4*/ OFFSET ?/*5*/`,
