@@ -161,6 +161,48 @@ export async function updateSecurityCheck(
   return data
 }
 
+export async function listSecurityExtractorScripts(): Promise<import('@/types').SecurityCheckExtractorScript[]> {
+  const { data } = await apiClient.get<import('@/types').SecurityCheckExtractorScript[]>('/admin/groups/security-check/extractor/scripts')
+  return data || []
+}
+
+export async function uploadSecurityExtractorScript(
+  file: File,
+  argumentsTemplate: string[],
+  outputFormat: import('@/types').SecurityCheckExtractorOutputFormat
+): Promise<import('@/types').SecurityCheckExtractorScript> {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('arguments', JSON.stringify(argumentsTemplate))
+  form.append('output_format', outputFormat)
+  const { data } = await apiClient.post<import('@/types').SecurityCheckExtractorScript>(
+    '/admin/groups/security-check/extractor/scripts',
+    form
+  )
+  return data
+}
+
+export async function deleteSecurityExtractorScript(scriptId: string): Promise<void> {
+  await apiClient.delete(`/admin/groups/security-check/extractor/scripts/${scriptId}`)
+}
+
+export async function testSecurityExtractorScript(
+  groupId: number,
+  input: {
+    script_id: string
+    timeout_ms: number
+    protocol: string
+    model?: string
+    body: string
+  }
+): Promise<import('@/types').SecurityCheckExtractorTestResult> {
+  const { data } = await apiClient.post<import('@/types').SecurityCheckExtractorTestResult>(
+    `/admin/groups/${groupId}/security-check/extractor/test`,
+    input
+  )
+  return data
+}
+
 export interface SecurityCheckLogSummary {
   id: number
   event_id: string
@@ -473,6 +515,10 @@ export const groupsAPI = {
   getAllIncludingInactive,
   getById,
   updateSecurityCheck,
+  listSecurityExtractorScripts,
+  uploadSecurityExtractorScript,
+  deleteSecurityExtractorScript,
+  testSecurityExtractorScript,
   listSecurityCheckLogs,
   getSecurityCheckLog,
   getSecurityCheckLogRetention,

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 )
 
@@ -188,5 +189,105 @@ func TestSecurityCheckServiceReturnsSkippedForDisabledOrEmptyContent(t *testing.
 	}
 	if !reflect.DeepEqual(result.TriggeredRules, []SecurityCheckTriggeredRule(nil)) {
 		t.Fatalf("unexpected triggers: %#v", result.TriggeredRules)
+	}
+}
+
+func TestSecurityCheckServiceUsesExtractorOutput(t *testing.T) {
+	pythonPath := securityExtractorTestPythonPath(t)
+	extractor, script := newSecurityCheckExtractorTestService(t, pythonPath, `print("extracted user text")`, SecurityExtractorOutputText)
+	calls := 0
+	var received string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var request struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		received = request.Text
+		_, _ = w.Write([]byte(`{"task":"query","risks":{"Dangerous_Operations_Tool_Abuse":{"risk_prob":0.1},"Malicious_Code_and_Cyberattack":{"risk_prob":0.1},"Prompt_Injection_and_Jailbreak":{"risk_prob":0.1},"Resource_Abuse":{"risk_prob":0.1},"Sensitive_Information_Stealing":{"risk_prob":0.1}}}`))
+	}))
+	defer server.Close()
+	client, _ := NewSingGuardClient(server.URL, server.Client())
+	config := domain.DefaultSecurityCheckConfig()
+	config.Enabled = true
+	config.Rules = []domain.SecurityCheckRule{{Dimension: domain.SingGuardQueryDimensions[0], Threshold: 0.5, Action: domain.SecurityCheckRuleActionWarn}}
+	config.Extractor = script
+	result := NewSecurityCheckService(client, extractor).Check(context.Background(), "openai_chat", []byte(`{"messages":[{"role":"user","content":"original"}]}`), config, SecurityCheckRequestContext{GroupID: 3})
+	if result.Status != domain.SecurityCheckStatusSuccess || result.InputSource != "extractor" || result.ExtractorStatus != SecurityExtractorStatusSuccess {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+	if calls != 1 || received != "extracted user text" {
+		t.Fatalf("singguard calls=%d text=%q", calls, received)
+	}
+}
+
+func TestSecurityCheckServiceFallsBackWhenExtractorFails(t *testing.T) {
+	pythonPath := securityExtractorTestPythonPath(t)
+	extractor, script := newSecurityCheckExtractorTestService(t, pythonPath, `raise SystemExit(2)`, SecurityExtractorOutputText)
+	var received string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		received = request.Text
+		_, _ = w.Write([]byte(`{"task":"query","risks":{"Dangerous_Operations_Tool_Abuse":{"risk_prob":0.1},"Malicious_Code_and_Cyberattack":{"risk_prob":0.1},"Prompt_Injection_and_Jailbreak":{"risk_prob":0.1},"Resource_Abuse":{"risk_prob":0.1},"Sensitive_Information_Stealing":{"risk_prob":0.1}}}`))
+	}))
+	defer server.Close()
+	client, _ := NewSingGuardClient(server.URL, server.Client())
+	config := domain.DefaultSecurityCheckConfig()
+	config.Enabled = true
+	config.Rules = []domain.SecurityCheckRule{{Dimension: domain.SingGuardQueryDimensions[0], Threshold: 0.5, Action: domain.SecurityCheckRuleActionWarn}}
+	config.Extractor = script
+	result := NewSecurityCheckService(client, extractor).Check(context.Background(), "openai_chat", []byte(`{"messages":[{"role":"user","content":"fallback text"}]}`), config, SecurityCheckRequestContext{GroupID: 3})
+	if result.Status != domain.SecurityCheckStatusSuccess || result.InputSource != "formatted" || result.ExtractorStatus != SecurityExtractorStatusError {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+	if !strings.Contains(received, "fallback text") {
+		t.Fatalf("fallback text was not sent: %q", received)
+	}
+}
+
+func TestSecurityCheckServiceSkipsSingGuardForSuccessfulEmptyExtractorOutput(t *testing.T) {
+	pythonPath := securityExtractorTestPythonPath(t)
+	extractor, script := newSecurityCheckExtractorTestService(t, pythonPath, `pass`, SecurityExtractorOutputText)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("SingGuard must not be called for empty extractor output")
+	}))
+	defer server.Close()
+	client, _ := NewSingGuardClient(server.URL, server.Client())
+	config := domain.DefaultSecurityCheckConfig()
+	config.Enabled = true
+	config.Rules = []domain.SecurityCheckRule{{Dimension: domain.SingGuardQueryDimensions[0], Threshold: 0.5, Action: domain.SecurityCheckRuleActionWarn}}
+	config.Extractor = script
+	result := NewSecurityCheckService(client, extractor).Check(context.Background(), "openai_chat", []byte(`{"messages":[{"role":"user","content":"original"}]}`), config, SecurityCheckRequestContext{GroupID: 3})
+	if result.Status != domain.SecurityCheckStatusSkipped || result.InputSource != "extractor" || result.ExtractorStatus != SecurityExtractorStatusEmpty {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func newSecurityCheckExtractorTestService(t *testing.T, pythonPath, script, outputFormat string) (*SecurityCheckExtractorService, domain.SecurityCheckExtractorConfig) {
+	t.Helper()
+	cfg := config.SingGuardExtractorConfig{
+		Directory:      t.TempDir(),
+		PythonPath:     pythonPath,
+		MaxUploadBytes: 16384,
+		MaxInputBytes:  1024 * 1024,
+		MaxOutputBytes: 16384,
+		MaxConcurrency: 2,
+	}
+	scripts, err := NewSecurityCheckExtractorScriptService(cfg)
+	if err != nil {
+		t.Fatalf("new scripts: %v", err)
+	}
+	metadata, err := scripts.Upload(context.Background(), strings.NewReader(script), "security-check.py", []string{"%{script_path}"}, outputFormat)
+	if err != nil {
+		t.Fatalf("upload script: %v", err)
+	}
+	return NewSecurityCheckExtractorService(scripts, cfg), domain.SecurityCheckExtractorConfig{
+		Enabled:      true,
+		ScriptID:     metadata.ScriptID,
+		ScriptSHA256: metadata.SHA256,
+		TimeoutMS:    1000,
 	}
 }

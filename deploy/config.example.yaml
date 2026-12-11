@@ -66,6 +66,18 @@ cors:
   # Allow credentials (cookies/authorization headers). Cannot be used with "*".
   # 允许携带凭证（cookies/授权头）。不能与 "*" 通配符同时使用�?  allow_credentials: true
 
+singguard:
+  base_url: ""
+  extractor:
+    # Shared writable directory mounted into every gateway instance.
+    # 所有 Gateway 实例都必须共享并具备写权限。
+    directory: "/app/data/security-extractors"
+    python_path: "python3"
+    max_upload_bytes: 262144
+    max_input_bytes: 4194304
+    max_output_bytes: 262144
+    max_concurrency: 8
+
 # =============================================================================
 # Security Configuration
 # 安全配置

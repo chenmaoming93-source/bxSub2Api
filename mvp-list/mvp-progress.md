@@ -1,11 +1,11 @@
 # MVP Progress
 
 - Protocol: `mvp-list/v1`
-- Source plan: `dashboard-demo/revision-v2/design-spec.md` + `prototype.html`（观测台历史基线） + `ERROR_LOG_INGEST_DESIGN.md`（`MVP-028`～`MVP-030` 日志接收批次） + `TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md`（`MVP-031`～`MVP-036` 限额告警批次） + 用户于 2026-12-07 确认的“按分组查询全部用户 Token 用量”接口设计（`MVP-037`）
+- Source plan: `dashboard-demo/revision-v2/design-spec.md` + `prototype.html`（观测台历史基线） + `ERROR_LOG_INGEST_DESIGN.md`（`MVP-028`～`MVP-030` 日志接收批次） + `TOKEN_QUOTA_REMAINING_ALERT_DESIGN.md`（`MVP-031`～`MVP-036` 限额告警批次） + 用户于 2026-12-07 确认的“按分组查询全部用户 Token 用量”接口设计（`MVP-037`） + [分组 SingGuard 信息提取脚本实施计划](../.plans/group-singguard-extractor-implementation-plan.md)（`MVP-038`～`MVP-043`）
 - Target effort per MVP: 1 focused developer-day（当前限额告警批次）
 - Update batch size: 2 completed MVPs
-- Last updated: `2026-12-07T16:05:58+08:00`
-- Overall: `37/37 (100%)`
+- Last updated: `2026-12-10T08:56:36+08:00`
+- Overall: `43/43 (100%)`
 
 ## Status Rules
 
@@ -55,6 +55,12 @@
 | MVP-035 | [MVP-035-token-quota-alert-claim-api.md](./MVP-035-token-quota-alert-claim-api.md) | DONE | MVP-034 | 1 day | 2026-11-30 | [evidence](./MVP-035-token-quota-alert-claim-api.md#completion-evidence) |
 | MVP-036 | [MVP-036-token-quota-alert-pull-release.md](./MVP-036-token-quota-alert-pull-release.md) | DONE | MVP-034, MVP-035 | 1 day | 2026-11-30 | [evidence](./MVP-036-token-quota-alert-pull-release.md#completion-evidence) |
 | MVP-037 | [MVP-037-group-user-token-usage-api.md](./MVP-037-group-user-token-usage-api.md) | DONE | none | 1 day | 2026-12-07 | [evidence](./MVP-037-group-user-token-usage-api.md#completion-evidence) |
+| MVP-038 | [MVP-038-shared-extractor-script-store.md](./MVP-038-shared-extractor-script-store.md) | DONE | none | 1 day | 2026-12-10 | [evidence](./MVP-038-shared-extractor-script-store.md#completion-evidence) |
+| MVP-039 | [MVP-039-configurable-python-extractor-runner.md](./MVP-039-configurable-python-extractor-runner.md) | DONE | MVP-038 | 1 day | 2026-12-10 | [evidence](./MVP-039-configurable-python-extractor-runner.md#completion-evidence) |
+| MVP-040 | [MVP-040-security-check-extractor-fail-open.md](./MVP-040-security-check-extractor-fail-open.md) | DONE | MVP-039 | 1 day | 2026-12-10 | [evidence](./MVP-040-security-check-extractor-fail-open.md#completion-evidence) |
+| MVP-041 | [MVP-041-extractor-script-admin-api.md](./MVP-041-extractor-script-admin-api.md) | DONE | MVP-038, MVP-039 | 1 day | 2026-12-10 | [evidence](./MVP-041-extractor-script-admin-api.md#completion-evidence) |
+| MVP-042 | [MVP-042-group-extractor-admin-ui.md](./MVP-042-group-extractor-admin-ui.md) | DONE | MVP-041 | 1 day | 2026-12-10 | [evidence](./MVP-042-group-extractor-admin-ui.md#completion-evidence) |
+| MVP-043 | [MVP-043-extractor-deployment-hardening.md](./MVP-043-extractor-deployment-hardening.md) | DONE | MVP-040, MVP-042 | 0.5 day | 2026-12-10 | [evidence](./MVP-043-extractor-deployment-hardening.md#completion-evidence) |
 
 ## Dependency Notes
 
@@ -104,3 +110,4 @@
 - `PENDING/CLAIMED` 持有数据库活动键；`EXPIRED/RESOLVED` 释放活动键。
 - `MVP-037` 默认只返回指定时间范围内在该分组产生过用量记录的用户，不对当前分组成员补零。
 - `MVP-037` 统计范围内全部 `usage_logs`，不按 `actual_cost` 过滤；无记录返回 200 和空数组。
+- 提取器批次关键路径：`MVP-038 → MVP-039 → MVP-040 → MVP-043`；管理 API/UI 支路为 `MVP-038 + MVP-039 → MVP-041 → MVP-042 → MVP-043`。

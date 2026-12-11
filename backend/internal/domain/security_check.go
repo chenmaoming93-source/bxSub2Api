@@ -1,6 +1,10 @@
 package domain
 
-import "fmt"
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
 
 // SecurityCheckRuleAction is the action taken when a configured risk rule matches.
 type SecurityCheckRuleAction string
@@ -44,6 +48,14 @@ type SecurityCheckRule struct {
 	Action    SecurityCheckRuleAction `json:"action"`
 }
 
+// SecurityCheckExtractorConfig references one immutable Python extraction script.
+type SecurityCheckExtractorConfig struct {
+	Enabled      bool   `json:"enabled"`
+	ScriptID     string `json:"script_id"`
+	ScriptSHA256 string `json:"script_sha256"`
+	TimeoutMS    int    `json:"timeout_ms"`
+}
+
 // SecurityCheckTriggeredRule identifies one matching configured risk rule.
 type SecurityCheckTriggeredRule struct {
 	Dimension string                  `json:"dimension"`
@@ -60,6 +72,7 @@ type SecurityCheckConfig struct {
 	ExceptionAction SecurityCheckExceptionAction `json:"exception_action"`
 	CollectEnabled  bool                         `json:"collect_enabled"`
 	SampleRate      int                          `json:"sample_rate"`
+	Extractor       SecurityCheckExtractorConfig `json:"extractor"`
 	Version         int64                        `json:"version"`
 }
 
@@ -72,7 +85,10 @@ func DefaultSecurityCheckConfig() SecurityCheckConfig {
 		ExceptionAction: SecurityCheckExceptionActionAllow,
 		CollectEnabled:  false,
 		SampleRate:      10,
-		Version:         1,
+		Extractor: SecurityCheckExtractorConfig{
+			TimeoutMS: 300,
+		},
+		Version: 1,
 	}
 }
 
@@ -87,7 +103,7 @@ var SingGuardQueryDimensions = []string{
 
 // NormalizeSecurityCheckConfig returns the backward-compatible default for a zero value.
 func NormalizeSecurityCheckConfig(config SecurityCheckConfig) SecurityCheckConfig {
-	if !config.Enabled && len(config.Rules) == 0 && config.TimeoutMS == 0 && config.ExceptionAction == "" && !config.CollectEnabled && config.SampleRate == 0 && config.Version == 0 {
+	if !config.Enabled && len(config.Rules) == 0 && config.TimeoutMS == 0 && config.ExceptionAction == "" && !config.CollectEnabled && config.SampleRate == 0 && config.Extractor == (SecurityCheckExtractorConfig{}) && config.Version == 0 {
 		return DefaultSecurityCheckConfig()
 	}
 	if config.Rules == nil {
@@ -102,8 +118,14 @@ func NormalizeSecurityCheckConfig(config SecurityCheckConfig) SecurityCheckConfi
 	if config.Version == 0 {
 		config.Version = DefaultSecurityCheckConfig().Version
 	}
+	if config.Extractor.TimeoutMS == 0 {
+		config.Extractor.TimeoutMS = DefaultSecurityCheckConfig().Extractor.TimeoutMS
+	}
 	return config
 }
+
+var securityCheckScriptIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{7,63}$`)
+var securityCheckSHA256Pattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 // ValidateSecurityCheckConfig validates the persisted group-level policy.
 func ValidateSecurityCheckConfig(config SecurityCheckConfig) error {
@@ -129,6 +151,20 @@ func ValidateSecurityCheckConfig(config SecurityCheckConfig) error {
 		}
 		if rule.Action != SecurityCheckRuleActionBlock && rule.Action != SecurityCheckRuleActionWarn {
 			return fmt.Errorf("security check rule %d action must be block or warn", i)
+		}
+	}
+	if config.Extractor.TimeoutMS < 0 || config.Extractor.TimeoutMS > 2000 {
+		return fmt.Errorf("security check extractor timeout_ms must be between 0 and 2000")
+	}
+	if config.Extractor.Enabled {
+		if !securityCheckScriptIDPattern.MatchString(strings.TrimSpace(config.Extractor.ScriptID)) {
+			return fmt.Errorf("security check extractor script_id is invalid")
+		}
+		if !securityCheckSHA256Pattern.MatchString(strings.ToLower(strings.TrimSpace(config.Extractor.ScriptSHA256))) {
+			return fmt.Errorf("security check extractor script_sha256 must be 64 hexadecimal characters")
+		}
+		if config.Extractor.TimeoutMS <= 0 {
+			return fmt.Errorf("security check extractor timeout_ms must be greater than zero when enabled")
 		}
 	}
 	return nil

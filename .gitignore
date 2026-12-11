@@ -159,6 +159,7 @@ docs/*
 !docs/token-statistics-operation-guide.md
 !docs/token-statistics-acceptance-report.md
 !docs/group-user-token-usage-api.md
+!docs/singguard-request-extractor.md
 !docs/GROWTH_PLAN_DESIGN.md
 !docs/GROWTH_PLAN_AIWORK_API.md
 !docs/GROWTH_PLAN_AIWORK_DEV.md

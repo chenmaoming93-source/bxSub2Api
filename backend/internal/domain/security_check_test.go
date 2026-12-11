@@ -20,7 +20,13 @@ func TestSecurityCheckConfigRoundTripsAsJSON(t *testing.T) {
 		ExceptionAction: SecurityCheckExceptionActionAllow,
 		CollectEnabled:  true,
 		SampleRate:      10,
-		Version:         1,
+		Extractor: SecurityCheckExtractorConfig{
+			Enabled:      true,
+			ScriptID:     "extractor-0123456789abcdef0123456789abcdef",
+			ScriptSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			TimeoutMS:    300,
+		},
+		Version: 1,
 	}
 	data, err := json.Marshal(want)
 	if err != nil {
@@ -55,6 +61,12 @@ func TestValidateSecurityCheckConfigRejectsInvalidValues(t *testing.T) {
 		}},
 		{"rule action", func(c *SecurityCheckConfig) {
 			c.Rules = []SecurityCheckRule{{Dimension: SingGuardQueryDimensions[0], Threshold: 0.5, Action: "allow"}}
+		}},
+		{"extractor script id", func(c *SecurityCheckConfig) {
+			c.Extractor = SecurityCheckExtractorConfig{Enabled: true, ScriptID: "../bad", ScriptSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", TimeoutMS: 300}
+		}},
+		{"extractor hash", func(c *SecurityCheckConfig) {
+			c.Extractor = SecurityCheckExtractorConfig{Enabled: true, ScriptID: "extractor-0123456789abcdef0123456789abcdef", ScriptSHA256: "bad", TimeoutMS: 300}
 		}},
 	}
 	for _, tt := range tests {

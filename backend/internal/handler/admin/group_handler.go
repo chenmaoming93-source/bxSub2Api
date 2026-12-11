@@ -28,6 +28,8 @@ type GroupHandler struct {
 	settingService         *service.SettingService
 	securityCheckLogStore  service.SecurityCheckLogStore
 	securityCheckCollector *service.SecurityCheckCollector
+	securityExtractor      *service.SecurityCheckExtractorService
+	securityExtractorStore *service.SecurityCheckExtractorScriptService
 }
 
 type updateModelRouteConcurrencyRequest struct {

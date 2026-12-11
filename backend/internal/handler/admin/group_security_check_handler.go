@@ -23,6 +23,11 @@ func (h *GroupHandler) SetSecurityCheckLogDependencies(store service.SecurityChe
 	h.securityCheckCollector = collector
 }
 
+func (h *GroupHandler) SetSecurityExtractorDependencies(store *service.SecurityCheckExtractorScriptService, extractor *service.SecurityCheckExtractorService) {
+	h.securityExtractorStore = store
+	h.securityExtractor = extractor
+}
+
 func (h *GroupHandler) ListSecurityCheckLogs(c *gin.Context) {
 	if h.securityCheckLogStore == nil {
 		response.Error(c, http.StatusServiceUnavailable, "security log store unavailable")
@@ -133,6 +138,16 @@ func (h *GroupHandler) UpdateSecurityCheck(c *gin.Context) {
 	if err := c.ShouldBindJSON(&config); err != nil {
 		response.BadRequest(c, "Invalid security check config: "+err.Error())
 		return
+	}
+	if config.Extractor.Enabled {
+		if h.securityExtractorStore == nil {
+			response.Error(c, http.StatusServiceUnavailable, "security extractor unavailable")
+			return
+		}
+		if err := h.securityExtractorStore.ValidateReference(c.Request.Context(), config.Extractor); err != nil {
+			response.BadRequest(c, "Invalid security extractor: "+err.Error())
+			return
+		}
 	}
 	group, err := h.adminService.UpdateGroup(c.Request.Context(), groupID, &service.UpdateGroupInput{
 		SecurityCheckConfig: &config,

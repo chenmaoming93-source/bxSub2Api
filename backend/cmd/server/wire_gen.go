@@ -196,7 +196,12 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	adminUserHandler := handler.ProvideAdminUserHandler(adminService, concurrencyService, serviceUserPlatformQuotaRepository, billingCache, ldapUserSyncService, permissionService)
 	groupCapacityService := service.NewGroupCapacityService(accountRepository, groupRepository, concurrencyService, sessionLimitCache, rpmCache)
 	modelRouteConcurrencyScheduleRefresher := service.ProvideModelRouteConcurrencyScheduleRefresher(groupRepository, concurrencyService, configConfig)
-	groupHandler := handler.ProvideAdminGroupHandler(adminService, dashboardService, groupCapacityService, modelRouteConcurrencyScheduleRefresher, settingService)
+	securityExtractorStore, err := service.ProvideSecurityCheckExtractorScriptService(configConfig)
+	if err != nil {
+		return nil, err
+	}
+	securityExtractor := service.ProvideSecurityCheckExtractorService(securityExtractorStore, configConfig)
+	groupHandler := handler.ProvideAdminGroupHandler(adminService, dashboardService, groupCapacityService, modelRouteConcurrencyScheduleRefresher, settingService, securityExtractorStore, securityExtractor)
 	claudeUsageFetcher := repository.NewClaudeUsageFetcher(httpUpstream)
 	antigravityQuotaFetcher := service.NewAntigravityQuotaFetcher(proxyRepository)
 	usageCache := service.NewUsageCache()
@@ -298,7 +303,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	gatewayHandler := handler.NewGatewayHandler(gatewayService, geminiMessagesCompatService, antigravityGatewayService, userService, concurrencyService, billingCacheService, usageService, apiKeyService, usageRecordWorkerPool, errorPassthroughService, contentModerationService, userMessageQueueService, configConfig, settingService)
 	openAIGatewayHandler := handler.NewOpenAIGatewayHandler(openAIGatewayService, concurrencyService, billingCacheService, apiKeyService, usageRecordWorkerPool, errorPassthroughService, contentModerationService, opsService, configConfig)
 	singGuardClient := service.ProvideSingGuardClient(configConfig)
-	securityCheckService := service.ProvideSecurityCheckService(singGuardClient)
+	securityCheckService := service.ProvideSecurityCheckService(singGuardClient, securityExtractor)
 	securityConfigProvider := service.ProvideSecurityConfigProvider(redisClient, groupRepository)
 	securityCheckCollector := service.ProvideSecurityCheckCollector(groupRepository, settingService)
 	handlerSettingHandler := handler.ProvideSettingHandler(settingService, buildInfo, notificationEmailService)

@@ -71,9 +71,20 @@ const (
 // 可通过 gateway.upstream_response_read_max_bytes 配置项覆盖。
 const DefaultUpstreamResponseReadMaxBytes int64 = 128 * 1024 * 1024
 
+// SingGuardExtractorConfig contains deployment-level settings for Python request extraction.
+type SingGuardExtractorConfig struct {
+	Directory      string `mapstructure:"directory"`
+	PythonPath     string `mapstructure:"python_path"`
+	MaxUploadBytes int64  `mapstructure:"max_upload_bytes"`
+	MaxInputBytes  int64  `mapstructure:"max_input_bytes"`
+	MaxOutputBytes int64  `mapstructure:"max_output_bytes"`
+	MaxConcurrency int    `mapstructure:"max_concurrency"`
+}
+
 // SingGuardConfig contains deployment-level settings for the internal safety checker.
 type SingGuardConfig struct {
-	BaseURL string `mapstructure:"base_url"`
+	BaseURL   string                   `mapstructure:"base_url"`
+	Extractor SingGuardExtractorConfig `mapstructure:"extractor"`
 }
 
 type Config struct {
@@ -2083,6 +2094,14 @@ func setDefaults() {
 	viper.SetDefault("pricing.update_interval_hours", 24)
 	viper.SetDefault("pricing.hash_check_interval_minutes", 10)
 
+	// SingGuard request extraction
+	viper.SetDefault("singguard.extractor.directory", "./data/security-extractors")
+	viper.SetDefault("singguard.extractor.python_path", "python3")
+	viper.SetDefault("singguard.extractor.max_upload_bytes", int64(256*1024))
+	viper.SetDefault("singguard.extractor.max_input_bytes", int64(4*1024*1024))
+	viper.SetDefault("singguard.extractor.max_output_bytes", int64(256*1024))
+	viper.SetDefault("singguard.extractor.max_concurrency", 8)
+
 	// Timezone (default to Asia/Shanghai for Chinese users)
 	viper.SetDefault("timezone", "Asia/Shanghai")
 
@@ -2317,6 +2336,9 @@ func setDefaults() {
 }
 
 func (c *Config) Validate() error {
+	if err := validateSingGuardExtractorConfig(c.SingGuard.Extractor); err != nil {
+		return err
+	}
 	if err := ValidateGrowthConfig(c.Growth); err != nil {
 		return err
 	}
@@ -3216,6 +3238,25 @@ func (c *Config) Validate() error {
 	}
 	if err := ValidateDingTalkConfig(c.DingTalk); err != nil {
 		return fmt.Errorf("dingtalk_connect: %w", err)
+	}
+	return nil
+}
+
+func validateSingGuardExtractorConfig(cfg SingGuardExtractorConfig) error {
+	if cfg.Directory == "" && cfg.PythonPath == "" && cfg.MaxUploadBytes == 0 && cfg.MaxInputBytes == 0 && cfg.MaxOutputBytes == 0 && cfg.MaxConcurrency == 0 {
+		return nil
+	}
+	if strings.TrimSpace(cfg.Directory) == "" {
+		return fmt.Errorf("singguard.extractor.directory is required")
+	}
+	if strings.TrimSpace(cfg.PythonPath) == "" {
+		return fmt.Errorf("singguard.extractor.python_path is required")
+	}
+	if cfg.MaxUploadBytes <= 0 || cfg.MaxInputBytes <= 0 || cfg.MaxOutputBytes <= 0 {
+		return fmt.Errorf("singguard.extractor size limits must be positive")
+	}
+	if cfg.MaxConcurrency <= 0 || cfg.MaxConcurrency > 256 {
+		return fmt.Errorf("singguard.extractor.max_concurrency must be between 1 and 256")
 	}
 	return nil
 }

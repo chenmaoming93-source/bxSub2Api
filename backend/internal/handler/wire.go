@@ -120,10 +120,13 @@ func ProvideAdminGroupHandler(
 	groupCapacityService *service.GroupCapacityService,
 	refresher *service.ModelRouteConcurrencyScheduleRefresher,
 	settingService *service.SettingService,
+	securityExtractorStore *service.SecurityCheckExtractorScriptService,
+	securityExtractor *service.SecurityCheckExtractorService,
 ) *admin.GroupHandler {
 	h := admin.NewGroupHandler(adminService, dashboardService, groupCapacityService)
 	h.SetModelRouteConcurrencyScheduleRefresher(refresher)
 	h.SetSecurityCheckSettingService(settingService)
+	h.SetSecurityExtractorDependencies(securityExtractorStore, securityExtractor)
 	return h
 }
 

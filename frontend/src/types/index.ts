@@ -561,6 +561,38 @@ export interface SecurityCheckRule {
   action: SecurityCheckRuleAction
 }
 
+export interface SecurityCheckExtractorConfig {
+  enabled: boolean
+  script_id: string
+  script_sha256: string
+  timeout_ms: number
+}
+
+export type SecurityCheckExtractorOutputFormat = 'text' | 'json_string' | 'json_array'
+
+export interface SecurityCheckExtractorScript {
+  schema_version: number
+  script_id: string
+  original_filename: string
+  sha256: string
+  size_bytes: number
+  arguments: string[]
+  output_format: SecurityCheckExtractorOutputFormat
+  created_at: string
+}
+
+export interface SecurityCheckExtractorTestResult {
+  status: 'success' | 'empty' | 'error' | 'timeout'
+  normalized_text?: string
+  error?: string
+  stderr?: string
+  fallback_preview?: string
+  fallback_used: boolean
+  latency_ms: number
+  output_bytes: number
+  arguments: string[]
+}
+
 export interface SecurityCheckConfig {
   enabled: boolean
   rules: SecurityCheckRule[]
@@ -568,6 +600,7 @@ export interface SecurityCheckConfig {
   exception_action: 'allow' | 'block'
   collect_enabled: boolean
   sample_rate: number
+  extractor: SecurityCheckExtractorConfig
   version?: number
 }
 

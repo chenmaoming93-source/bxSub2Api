@@ -42,8 +42,22 @@ func ProvideSingGuardClient(cfg *config.Config) *SingGuardClient {
 	return client
 }
 
-func ProvideSecurityCheckService(client *SingGuardClient) *SecurityCheckService {
-	return NewSecurityCheckService(client)
+func ProvideSecurityCheckExtractorScriptService(cfg *config.Config) (*SecurityCheckExtractorScriptService, error) {
+	if cfg == nil {
+		return NewSecurityCheckExtractorScriptService(config.SingGuardExtractorConfig{})
+	}
+	return NewSecurityCheckExtractorScriptService(cfg.SingGuard.Extractor)
+}
+
+func ProvideSecurityCheckExtractorService(scripts *SecurityCheckExtractorScriptService, cfg *config.Config) *SecurityCheckExtractorService {
+	if cfg == nil {
+		return NewSecurityCheckExtractorService(scripts, config.SingGuardExtractorConfig{})
+	}
+	return NewSecurityCheckExtractorService(scripts, cfg.SingGuard.Extractor)
+}
+
+func ProvideSecurityCheckService(client *SingGuardClient, extractor *SecurityCheckExtractorService) *SecurityCheckService {
+	return NewSecurityCheckService(client, extractor)
 }
 
 func ProvideSecurityConfigProvider(rdb *redis.Client, store SecurityCheckConfigStore) *SecurityConfigProvider {
@@ -691,6 +705,8 @@ var ProviderSet = wire.NewSet(
 	ProvideExternalTokenUsageService,
 	ProvideSceneAccountDailyUsageService,
 	ProvideSingGuardClient,
+	ProvideSecurityCheckExtractorScriptService,
+	ProvideSecurityCheckExtractorService,
 	ProvideSecurityCheckService,
 	ProvideSecurityConfigProvider,
 	ProvideSecurityCheckCollector,

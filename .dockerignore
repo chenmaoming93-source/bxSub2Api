@@ -37,6 +37,12 @@ node_modules/
 
 # Go build cache (will be built in container)
 backend/vendor/
+backend/.gomodcache/
+backend/.gocache/
+backend/.runtime/
+backend/.local-run/
+backend/bin/
+backend/data/
 
 # Test files
 *_test.go
@@ -61,6 +67,21 @@ logs/
 tmp/
 temp/
 *.tmp
+.local/
+.tmp/
+
+# Local planning, artifacts, and caches not required by the image
+.mvp-list/
+.plans/
+mvp-list/
+dashboard-demo/
+assets/
+outputs/
+output/
+skills/
+tools/
+frontend/.runtime/
+frontend/coverage/
 
 # Deploy files (not needed in image)
 deploy/install.sh

@@ -16,6 +16,15 @@ cors:
 singguard:
   # SingGuard 服务根地址；客户端会自动请求 POST /classify。
   base_url: "http://127.0.0.1:8099"
+  # 分组级安全检查前的 Python 信息提取脚本库。
+  extractor:
+    directory: "./data/security-extractors"
+    # Windows 本地环境通常使用 python；Linux 容器默认使用 python3。
+    python_path: "python"
+    max_upload_bytes: 262144
+    max_input_bytes: 4194304
+    max_output_bytes: 262144
+    max_concurrency: 8
 
 database:
   host: "59.110.33.10"

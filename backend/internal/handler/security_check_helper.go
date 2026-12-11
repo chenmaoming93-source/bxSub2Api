@@ -47,11 +47,16 @@ func runSecurityCheck(c *gin.Context, reqLog *zap.Logger, checker *service.Secur
 		}
 		return nil
 	}
-	result := checker.Check(c.Request.Context(), protocol, body, config)
+	requestID := contentModerationRequestID(c.Request.Context())
+	result := checker.Check(c.Request.Context(), protocol, body, config, service.SecurityCheckRequestContext{
+		GroupID:   groupID,
+		Model:     strings.TrimSpace(model),
+		RequestID: requestID,
+	})
 	if collector != nil {
 		metadata := service.SecurityCheckLogMetadata{
-			EventID:   contentModerationRequestID(c.Request.Context()),
-			RequestID: contentModerationRequestID(c.Request.Context()),
+			EventID:   requestID,
+			RequestID: requestID,
 			UserID:    subject.UserID,
 			APIKeyID:  apiKey.ID,
 			GroupID:   groupID,
@@ -77,7 +82,13 @@ func runSecurityCheck(c *gin.Context, reqLog *zap.Logger, checker *service.Secur
 			zap.String("status", string(result.Status)),
 			zap.String("decision", string(result.Decision)),
 			zap.Bool("is_unsafe", result.IsUnsafe),
+			zap.String("input_source", result.InputSource),
+			zap.String("extractor_status", result.ExtractorStatus),
+			zap.Int64("extractor_latency_ms", result.ExtractorLatency.Milliseconds()),
 			zap.Int("body_bytes", len(body)),
+		}
+		if result.ExtractorErr != nil {
+			fields = append(fields, zap.Error(result.ExtractorErr))
 		}
 		if result.Err != nil {
 			fields = append(fields, zap.Error(result.Err))

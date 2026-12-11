@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -123,30 +124,99 @@ type SecurityCheckResult struct {
 	RawResponse      []byte
 	Latency          time.Duration
 	SingGuardLatency time.Duration
+	InputSource      string
+	ExtractorStatus  string
+	ExtractorLatency time.Duration
+	ExtractorErr     error
 	Err              error
+}
+
+// SecurityCheckRequestContext carries request metadata used by extractor placeholders and logs.
+type SecurityCheckRequestContext struct {
+	GroupID   int64
+	Model     string
+	RequestID string
 }
 
 // SecurityCheckService formats a request, calls SingGuard and evaluates group rules.
 type SecurityCheckService struct {
-	client *SingGuardClient
+	client    *SingGuardClient
+	extractor *SecurityCheckExtractorService
 }
 
-func NewSecurityCheckService(client *SingGuardClient) *SecurityCheckService {
-	return &SecurityCheckService{client: client}
+func NewSecurityCheckService(client *SingGuardClient, extractors ...*SecurityCheckExtractorService) *SecurityCheckService {
+	service := &SecurityCheckService{client: client}
+	if len(extractors) > 0 {
+		service.extractor = extractors[0]
+	}
+	return service
 }
 
-func (s *SecurityCheckService) Check(ctx context.Context, protocol string, body []byte, config domain.SecurityCheckConfig) SecurityCheckResult {
+func (s *SecurityCheckService) Check(ctx context.Context, protocol string, body []byte, config domain.SecurityCheckConfig, requestContexts ...SecurityCheckRequestContext) SecurityCheckResult {
 	started := time.Now()
 	result := SecurityCheckResult{Status: domain.SecurityCheckStatusSkipped, Decision: domain.SecurityCheckDecisionAllow}
 	config = domain.NormalizeSecurityCheckConfig(config)
 	if !config.Enabled || len(config.Rules) == 0 {
 		return result
 	}
-	text, err := FormatSecurityCheckText(protocol, body)
-	if err != nil {
-		return securityCheckErrorResult(result, started, config, err)
+	requestContext := SecurityCheckRequestContext{}
+	if len(requestContexts) > 0 {
+		requestContext = requestContexts[0]
+	}
+
+	text := ""
+	extractorSucceeded := false
+	if config.Extractor.Enabled {
+		if s != nil && s.extractor != nil {
+			extractorOutput, extractorErr := s.extractor.Extract(ctx, config.Extractor, SecurityCheckExtractorInput{
+				Body:      body,
+				Protocol:  protocol,
+				GroupID:   requestContext.GroupID,
+				Model:     requestContext.Model,
+				RequestID: requestContext.RequestID,
+			})
+			result.ExtractorLatency = extractorOutput.Latency
+			result.ExtractorStatus = s.extractor.Status(extractorOutput, extractorErr)
+			result.ExtractorErr = extractorErr
+			if extractorErr == nil {
+				extractorSucceeded = true
+				text = extractorOutput.Text
+				result.InputSource = "extractor"
+			} else {
+				slog.Warn("security_check.extractor_failed",
+					"group_id", requestContext.GroupID,
+					"script_id", config.Extractor.ScriptID,
+					"protocol", protocol,
+					"request_id", requestContext.RequestID,
+					"error", extractorErr,
+					"stderr", truncateSecurityExtractorStderr(extractorOutput.Stderr),
+					"fallback_used", true,
+				)
+			}
+		} else {
+			result.ExtractorStatus = SecurityExtractorStatusError
+			result.ExtractorErr = errors.New("security extractor is not configured")
+			slog.Warn("security_check.extractor_failed",
+				"group_id", requestContext.GroupID,
+				"script_id", config.Extractor.ScriptID,
+				"protocol", protocol,
+				"request_id", requestContext.RequestID,
+				"error", result.ExtractorErr,
+				"fallback_used", true,
+			)
+		}
+	}
+	if !extractorSucceeded {
+		var err error
+		text, err = FormatSecurityCheckText(protocol, body)
+		if err != nil {
+			result.ExtractorLatency = time.Since(started)
+			return securityCheckErrorResult(result, started, config, err)
+		}
+		result.InputSource = "formatted"
 	}
 	if strings.TrimSpace(text) == "" {
+		result.Latency = time.Since(started)
 		return result
 	}
 	if s == nil || s.client == nil {
@@ -198,6 +268,14 @@ func (s *SecurityCheckService) Check(ctx context.Context, protocol string, body 
 	}
 	result.Latency = time.Since(started)
 	return result
+}
+
+func truncateSecurityExtractorStderr(value string) string {
+	const maxBytes = 4096
+	if len(value) <= maxBytes {
+		return value
+	}
+	return value[:maxBytes]
 }
 
 func securityCheckErrorResult(result SecurityCheckResult, started time.Time, config domain.SecurityCheckConfig, err error) SecurityCheckResult {

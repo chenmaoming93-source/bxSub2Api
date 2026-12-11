@@ -85,6 +85,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // channelMonitorRunner
 		nil, // quotaFlusher
 		nil, // growthFulfillment
+		nil, // quotaAlerts
 	)
 
 	require.NotPanics(t, func() {
